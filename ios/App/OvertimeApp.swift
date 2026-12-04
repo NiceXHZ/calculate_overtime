@@ -21,6 +21,7 @@ private struct AttendanceHome: View {
     @AppStorage("attendanceAppearance") private var appearance = "system"
     @State private var tab = TabPage.initial
     @State private var selection: DaySelection?
+    @State private var dismissalTestDay: DaySelection?
     @State private var editingDate: Date?
     @State private var showingEditor = false
     @State private var importing = false
@@ -31,35 +32,15 @@ private struct AttendanceHome: View {
 
     var body: some View {
         let day = WorkTime.day(today)
-        TabView(selection: $tab) {
-            Tab("今天", systemImage: "clock", value: TabPage.today) {
-                NavigationStack {
-                    TodayView(today: today, log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
-                              clockIn: { Task { await model.clockIn() } },
-                              add: { openEditor(.now) },
-                              details: { selection = DaySelection(key: day) },
-                              loadYear: { await model.loadHolidays(for: $0) })
-                }
-            }
-            Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
-                NavigationStack {
-                    RecordsView(today: today, log: model.log, details: { selection = DaySelection(key: $0) })
-                        .toolbar {
-                            Button("补录", systemImage: "plus") { openEditor(.now) }
-                                .disabled(!model.loaded || model.working)
-                        }
-                }
-            }
-            Tab("统计", systemImage: "chart.bar", value: TabPage.statistics) {
-                NavigationStack {
-                    StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff, todayKey: day, loaded: model.loaded,
-                                   select: { selection = DaySelection(key: $0) },
-                                   loadYear: { await model.loadHolidays(for: $0) },
-                                   export: exportCSV)
-                }
-            }
-            Tab("设置", systemImage: "gearshape", value: TabPage.settings) {
-                NavigationStack { settings }
+        ZStack {
+            if let test = dismissalTestDay {
+                SheetDismissalTestPage(
+                    day: test.key,
+                    open: { selection = test },
+                    close: { dismissalTestDay = nil }
+                )
+            } else {
+                tabs(day: day)
             }
         }
         .task(id: phase) {
@@ -124,6 +105,40 @@ private struct AttendanceHome: View {
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
     }
 
+    private func tabs(day: String) -> some View {
+        TabView(selection: $tab) {
+            Tab("今天", systemImage: "clock", value: TabPage.today) {
+                NavigationStack {
+                    TodayView(today: today, log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
+                              clockIn: { Task { await model.clockIn() } },
+                              add: { openEditor(.now) },
+                              details: { selection = DaySelection(key: day) },
+                              loadYear: { await model.loadHolidays(for: $0) })
+                }
+            }
+            Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
+                NavigationStack {
+                    RecordsView(today: today, log: model.log, details: { selection = DaySelection(key: $0) })
+                        .toolbar {
+                            Button("补录", systemImage: "plus") { openEditor(.now) }
+                                .disabled(!model.loaded || model.working)
+                        }
+                }
+            }
+            Tab("统计", systemImage: "chart.bar", value: TabPage.statistics) {
+                NavigationStack {
+                    StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff, todayKey: day, loaded: model.loaded,
+                                   select: { selection = DaySelection(key: $0) },
+                                   loadYear: { await model.loadHolidays(for: $0) },
+                                   export: exportCSV)
+                }
+            }
+            Tab("设置", systemImage: "gearshape", value: TabPage.settings) {
+                NavigationStack { settings }
+            }
+        }
+    }
+
     private var settings: some View {
         Form {
             Section("计算") {
@@ -162,6 +177,16 @@ private struct AttendanceHome: View {
                 Text("备份")
             } footer: {
                 Text("导入会合并记录。网页、安卓版和旧打卡快捷指令的 JSON 都可通过「文件」导入。")
+            }
+            Section("诊断") {
+                Button("下滑关闭对照", systemImage: "arrow.down.to.line") {
+                    let currentDay = WorkTime.day(.now)
+                    let recordedDay = model.log.dates.last {
+                        $0 <= currentDay && model.log.entryCount(on: $0) > 0
+                    }
+                    dismissalTestDay = DaySelection(key: recordedDay ?? currentDay)
+                }
+                .disabled(!model.loaded || model.working)
             }
         }
         .scrollContentBackground(.hidden)
@@ -220,6 +245,36 @@ private struct AttendanceHome: View {
     private func exportCSV(_ month: String, _ rows: [String]) {
         let csv = (["日期,打卡次数,加班秒数"] + rows).joined(separator: "\r\n")
         prepareExport(Data(("\u{FEFF}" + csv + "\r\n").utf8), type: .commaSeparatedText, name: "overtime-\(month)")
+    }
+}
+
+private struct SheetDismissalTestPage: View {
+    let day: String
+    let open: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("对照日期")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text(day)
+                    .font(.attendanceNumber(.title2, weight: .semibold))
+                Button("打开打卡明细", action: open)
+                    .buttonStyle(.borderedProminent)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(24)
+            .background(Color(uiColor: .systemBackground))
+            .navigationTitle("下滑关闭对照")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("退出测试", action: close)
+                }
+            }
+        }
     }
 }
 
