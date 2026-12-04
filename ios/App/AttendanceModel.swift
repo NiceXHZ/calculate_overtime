@@ -5,18 +5,36 @@ import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class AttendanceModel {
-    private(set) var log = AttendanceLog()
-    private(set) var history = AttendanceHistory(log: AttendanceLog())
+    private struct Snapshot: Sendable {
+        let log: AttendanceLog
+        let history: AttendanceHistory
+
+        init(log: AttendanceLog) {
+            self.log = log
+            history = AttendanceHistory(log: log)
+        }
+
+        static func updated(log: AttendanceLog, previous: AttendanceLog) -> Self? {
+            guard log != previous else { return nil }
+            return Self(log: log)
+        }
+    }
+
+    private struct PendingUndo: Equatable {
+        let time: Date
+        let deadline: ContinuousClock.Instant
+    }
+
+    private var snapshot = Snapshot(log: AttendanceLog())
+    var log: AttendanceLog { snapshot.log }
+    var history: AttendanceHistory { snapshot.history }
+
     private(set) var holidays: [String: Bool] = [:]
     private(set) var loaded = false
     private(set) var working = false
     private(set) var feedbackID = 0
     private(set) var feedback: SensoryFeedback = .success
     private(set) var noticeID = 0
-    private struct PendingUndo: Equatable {
-        let time: Date
-        let deadline: ContinuousClock.Instant
-    }
 
     private let undoClock = ContinuousClock()
     private var pendingUndo: PendingUndo?
@@ -30,24 +48,16 @@ final class AttendanceModel {
 
     func reload() async {
         guard !working else { return }
-        await readSnapshot()
-    }
-
-    private func readSnapshot() async {
         loadGeneration += 1
         let generation = loadGeneration
         let current = log
         do {
-            let update = try await Task.detached { () throws -> (AttendanceLog, AttendanceHistory)? in
-                let snapshot = try SharedAttendance.store(requireGroup: false).load()
-                guard snapshot != current else { return nil }
-                return (snapshot, AttendanceHistory(log: snapshot))
+            let update = try await Task.detached {
+                let saved = try SharedAttendance.store(requireGroup: false).load()
+                return Snapshot.updated(log: saved, previous: current)
             }.value
             guard generation == loadGeneration else { return }
-            if let (snapshot, updatedHistory) = update {
-                log = snapshot
-                history = updatedHistory
-            }
+            if let update { snapshot = update }
             loaded = true
         } catch {
             guard generation == loadGeneration else { return }
@@ -175,17 +185,13 @@ final class AttendanceModel {
         defer { working = false }
         let current = log
         do {
-            let (result, updatedHistory) = try await Task.detached {
+            let (changed, update) = try await Task.detached {
                 let result = try operation()
-                let updatedHistory = result.log == current ? nil : AttendanceHistory(log: result.log)
-                return (result, updatedHistory)
+                return (result.changed, Snapshot.updated(log: result.log, previous: current))
             }.value
-            if let updatedHistory {
-                log = result.log
-                history = updatedHistory
-            }
+            if let update { snapshot = update }
             loaded = true
-            apply(result.changed)
+            apply(changed)
             return true
         } catch {
             reportFailure(error)

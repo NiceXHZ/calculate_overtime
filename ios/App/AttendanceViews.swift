@@ -1,5 +1,21 @@
 import SwiftUI
 
+private struct PreparedDayRows: Sendable {
+    struct Input: Equatable, Sendable {
+        let day: String
+        let timestamps: [Int64]
+    }
+
+    let input: Input
+    let rows: DayDetailRows
+
+    static func prepare(_ input: Input) async -> Self {
+        await Task.detached(priority: .userInitiated) {
+            Self(input: input, rows: DayDetailRows(timestamps: input.timestamps))
+        }.value
+    }
+}
+
 struct TodayView: View {
     let today: Date
     let log: AttendanceLog
@@ -12,20 +28,14 @@ struct TodayView: View {
     let details: () -> Void
     let loadYear: (String) async -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var timeline: DayDetailRows?
-    @State private var timelineInput: TimelineInput?
-
-    private struct TimelineInput: Equatable {
-        let day: String
-        let timestamps: [Int64]
-    }
+    @State private var timeline: PreparedDayRows?
 
     var body: some View {
         let day = WorkTime.day(today)
-        let input = TimelineInput(day: day, timestamps: log.timestamps(on: day))
+        let input = PreparedDayRows.Input(day: day, timestamps: log.timestamps(on: day))
         let count = input.timestamps.count
         let latest = input.timestamps.last
-        let preparedTimeline = timelineInput?.day == day ? timeline : nil
+        let preparedTimeline = timeline?.input.day == day ? timeline?.rows : nil
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 AttendanceHeading(title: "今日", accent: "打卡", detail: attendanceDate(today, template: "MMMMdEEEE"),
@@ -71,13 +81,10 @@ struct TodayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: day) { await loadYear(String(day.prefix(4))) }
         .task(id: input) {
-            guard timelineInput != input else { return }
-            let prepared = await Task.detached(priority: .userInitiated) {
-                DayDetailRows(timestamps: input.timestamps)
-            }.value
+            guard timeline?.input != input else { return }
+            let prepared = await PreparedDayRows.prepare(input)
             guard !Task.isCancelled else { return }
             timeline = prepared
-            timelineInput = input
         }
     }
 
@@ -532,14 +539,17 @@ struct DayDetail: View {
     let remove: (Date) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var pendingDelete: DayDetailRows.Row?
-    @State private var rows: DayDetailRows?
-    @State private var rowsInput: [Int64]?
+    @State private var preparedRows: PreparedDayRows?
     @State private var editing = false
     @State private var cancelledDeletes = 0
     @State private var cancelledEdits = 0
 
     private enum ScrollTarget: Hashable {
         case deleteConfirmation
+    }
+
+    private var rows: DayDetailRows? {
+        preparedRows?.input.day == key ? preparedRows?.rows : nil
     }
 
     private var editorDate: Date {
@@ -551,6 +561,7 @@ struct DayDetail: View {
     }
 
     var body: some View {
+        let input = PreparedDayRows.Input(day: key, timestamps: timestamps)
         NavigationStack {
             ScrollViewReader { scroll in
                 ScrollView {
@@ -627,16 +638,12 @@ struct DayDetail: View {
                     .navigationBarBackButtonHidden()
             }
         }
-        .task(id: timestamps) {
-            let input = timestamps
-            guard rowsInput != input else { return }
-            let updated = await Task.detached(priority: .userInitiated) {
-                DayDetailRows(timestamps: input)
-            }.value
+        .task(id: input) {
+            guard preparedRows?.input != input else { return }
+            let updated = await PreparedDayRows.prepare(input)
             guard !Task.isCancelled else { return }
             withAnimation(rows == nil || reduceMotion ? nil : .smooth(duration: 0.23)) {
-                rows = updated
-                rowsInput = input
+                preparedRows = updated
             }
         }
         .attendanceFeedback(trigger: pendingDelete?.id) { _, target in target == nil ? nil : .warning }
