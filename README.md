@@ -2,23 +2,32 @@
 
 记录出勤时间，按工作日、周末、法定节假日与调休规则计算加班时长。
 
-网页端提供液态玻璃界面、按月热力图和打卡编辑；Android 应用「加班打卡」适合日常打卡、桌面快捷记录和按月查看。记录保存在本机，无需账号，通过 JSON 文件在两端之间导入导出。
+网页端提供月报、热力图与打卡编辑。原生 iOS「加班统计工具」和 Android「加班打卡」支持一键打卡、桌面组件和按月查看。记录保存在本机，通过 JSON 文件在各端手动导入导出。
 
 | 使用方式 | 入口 | 要求 |
 | --- | --- | --- |
-| Android 应用 | [从 GitHub Releases 下载 APK](https://github.com/NiceXHZ/calculate_overtime/releases) | Android 8.0 及以上 |
+| iOS 应用 | [下载 1.4.8 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.8) | iOS 27 及以上，使用 AltStore Classic 安装 |
+| Android 应用 | [下载 0.3.6 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.3.6) | Android 8.0 及以上 |
 | 网页工具 | [在线使用](https://calculate-overtime.vercel.app/) | 现代浏览器，无需安装 |
-| iOS 快捷指令 | [安装打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc) | 运行后将记录文件导入网页 |
+| 独立 iOS 快捷指令 | [安装打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc) | 写入 iCloud Drive 的 JSON，可手动导入各端 |
 
-当前 Android 版本为 **0.3.6**。安装包以 Releases 中实际发布的版本和附件为准；也可[自行构建](android/README.md#从源码构建)。
+版本详情见 [iOS 更新记录](ios/CHANGELOG.md)与 [Android 使用说明](android/README.md)。
 
 [下载与安装](#下载与安装) · [主要功能](#主要功能) · [开始使用](#开始使用) · [计算与数据](#计算与数据) · [开发与验证](#开发与验证)
 
 ## 下载与安装
 
+### 原生 iOS
+
+1. 打开 [iOS 发布页](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.8)，从 **Assets** 下载 `overtime-tracker-1.4.8.ipa`。
+2. 在 AltStore Classic 的「My Apps」导入 IPA。出现扩展选项时选 **Keep App Extensions**，以便添加主屏幕小组件。
+3. 安装后打开 App。可在主屏幕添加小组件，也可在「快捷指令」中添加「记录打卡」动作。重装或更换签名账号前，先从设置导出完整 JSON。
+
+签名、下载与本地构建细节见 [iOS 使用说明](ios/README.md)。
+
 ### Android
 
-1. 打开 [Releases 发布页](https://github.com/NiceXHZ/calculate_overtime/releases)，选择最新正式版本。
+1. 打开 [Android 发布页](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.3.6)。
 2. 展开该版本的 **Assets**，下载以 `.apk` 结尾的正式安装包，例如 `overtime-checkin-0.3.6-arm64-v8a.apk`。`Source code (zip)` 和 `Source code (tar.gz)` 是源码，不能直接安装到手机。
    常见手机选 `arm64-v8a`；模拟器按其 Android 系统架构选 `x86_64` / `x86`；不确定时选 `universal`。每个 APK 都可单独安装，详细对照见 [安装包平台](android/README.md#安装包平台)。
 3. 在手机打开 APK。若系统提示安装权限，按提示允许当前浏览器或文件管理器安装此应用，再完成安装。
@@ -28,24 +37,31 @@
 
 源码提交不包含 APK 或签名密钥，正式安装包通过 Release 附件提供。更多使用方法见 [Android 说明](android/README.md)。
 
-### 网页与 iOS
+### 网页与独立 iOS 快捷指令
 
 网页可直接[在线打开](https://calculate-overtime.vercel.app/)，也可下载源码后用浏览器打开 `index.html`。
 
 iPhone / iPad 可在 Safari 中打开在线网页，通过分享菜单选择「添加到主屏幕」，以「加班统计工具」独立窗口使用。桌面图标采用与网页一致的绿色时钟。已添加的旧入口若仍显示旧名称或图标，先导出 JSON 备份，再移除旧入口、重新添加。
 
-iOS [打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc)每次运行会将当前时间追加到 `iCloud Drive/Shortcuts/overtime_log.json`，随后可将该文件导入网页查看。
+独立的 iOS [打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc)每次运行会将当前时间追加到 `iCloud Drive/Shortcuts/overtime_log.json`，随后可将该文件导入网页、iOS 或 Android。原生 iOS 应用内的同名动作直接记入应用资料。
 
 ## 主要功能
 
-- **日常记录**：Android 一键打卡、今日时间线、打卡后撤销、日期与时间滚轮补卡。应用、组件和快捷磁贴共用 **3 秒**误触保护。
+- **日常记录**：iOS 和 Android 支持一键打卡、今日时间线、补录与撤销。手机 App 与各自的系统快捷入口共用 **3 秒**防重复逻辑。
 - **应用图标快捷入口**：更新后打开应用一次，在支持的桌面长按「加班打卡」图标，即可直接记录打卡、补录或查看记录；也可按桌面支持情况拖出独立快捷图标。
-- **桌面快捷操作**：提供 **2×1、2×2、3×2、4×1、4×2、4×3** 六种小组件，以及系统快捷设置打卡磁贴。只有打卡按钮保存记录，点击时间查看今日记录；统一显示打卡结果提示，成功时尝试轻震，可独立关闭，实际震动遵循系统设置及后台策略。
-- **按月统计**：两端均支持跨月查看、自定义下班时间、月历热力图与 CSV 导出，识别周末、法定节假日和调休上班日。网页可点按日期查看与补录，筛选有加班或待补全的记录。
-- **备份与互通**：两端均可导入导出 JSON。网页增加撤销与浏览器草稿恢复，检测到其他标签页更新草稿时暂停覆盖；Android 支持合并导入与最近修改前副本恢复。
-- **清晰的玻璃界面**：网页提供深浅色、边缘折射、浮动操作栏和统一玻璃弹层，可关闭玻璃效果。两端弹层支持平滑进出和顶部下拉关闭；Android 的日期与时间滚轮带惯性吸附，可分别关闭刻度音效和轻震动。
+- **桌面快捷操作**：iOS 提供小、中、大三种主屏幕小组件和快捷指令打卡。Android 提供六种小组件、快捷磁贴和应用图标快捷入口。
+- **按月统计**：各端均支持跨月查看、自定义下班时间、月历热力图与 CSV 导出。iOS 还可生成月报图片，存到照片或通过系统分享。
+- **备份与互通**：各端都可导入导出 JSON。网页提供撤销和草稿恢复，iOS 和 Android 支持合并导入，Android 还可恢复最近副本。
+- **清晰的玻璃界面**：iOS 使用系统 Liquid Glass，网页提供可关闭的玻璃与折射效果，Android 提供玻璃弹层与日期、时间滚轮。
 
 ## 开始使用
+
+### iOS：打卡、统计与分享
+
+1. 在「今天」轻点「记录打卡」。下方按时段显示当天明细，时间使用北京时间 12 小时制。
+2. 在「记录」按月翻阅或搜索全部历史，点日期进入明细，可以补录或删除一笔。
+3. 在「统计」切换月份，从右上角预览并分享月报图片，或导出当月 CSV。在「设置」备份全部记录用的格式是 JSON。
+4. 在主屏幕添加「加班打卡」小组件，或从「快捷指令」添加本 App 的打卡动作。
 
 ### Android：记录与查看
 
@@ -77,10 +93,10 @@ Android 首次启动会自动创建本地记录文件。完整操作说明、组
 | 周末、法定节假日等休息日 | 至少两次打卡时取首末间隔，只有一次时为 0 |
 
 - 节假日与调休规则优先于星期判断；不扣午休，不自动配对上下班，不合并跨午夜记录。
-- 两端默认下班时间均为 **17:30**，可在各自设置中修改。网页使用浏览器本地时区，Android 固定按北京时间 `Asia/Shanghai` 分组；对比结果时需确认两端时区及下班时间一致。
-- 打卡数据不上传服务器。两端会联网获取公开节假日数据，网络失败时使用已有数据；对应年份不可用时明确提示暂按星期规则计算。
-- 两端通过手动导入导出 JSON 互通，**不会自动同步**。备份文件是导出时的数据快照，不会随以后的打卡自动更新。
-- Android 的本地记录和自动副本会随卸载或清除数据而删除，换机或卸载前请先导出完整备份。
+- 默认下班时间为 **17:30**，可在各自设置中修改。网页使用浏览器本地时区，iOS 和 Android 固定按北京时间 `Asia/Shanghai` 分组。对比结果前请确认时区及下班时间一致。
+- 打卡数据不上传服务器。各端会联网获取公开节假日数据，网络失败时沿用已有安排，缺少该年数据时按星期计算。
+- 各端通过手动导入导出 JSON 互通，**不会自动同步**。备份文件是导出时的数据快照，不会随以后的打卡自动更新。
+- 原生应用的记录保存在本机，换机、卸载或更换 iOS 签名账号前请先导出完整备份。
 
 JSON 示例、兼容格式、导入合并与节假日缓存细节见 [数据格式与规则](docs/DATA_FORMAT.md)。
 
@@ -107,6 +123,8 @@ Android 配置 JDK 21 与 Android SDK 36 后，在仓库根目录执行：
 
 签名、正式包构建与输出位置见 [Android 构建说明](android/README.md#从源码构建)，设备检查项见 [验收清单](android/docs/DEVICE_CHECKLIST.md)。自动化检查结果见 [代码与构建复查记录](android/docs/CODE_REVIEW.md)，覆盖网页、Android 逻辑与界面；真实设备上的 GPU 效果、触感与桌面行为仍需设备检查。
 
+iOS 使用 SwiftUI 与 WidgetKit。在装好 Xcode 27 或以上和 XcodeGen 的 Mac 上，从仓库根目录运行 `swift test --package-path ios`；在 `ios/` 运行 `xcodegen generate` 后可打开工程。GitHub Actions 的 `iOS IPA` 工作流负责构建、打包及上传 IPA。见 [iOS 构建与验证](ios/README.md#本地开发)。
+
 ```text
 index.html                 网页结构与无障碍标记
 web/                       网页样式、计算、交互、玻璃效果及内置节假日
@@ -115,6 +133,7 @@ overtime_log.example.json  公开示例数据
 docs/                      通用数据格式与规则
 tests/                     网页回归测试
 android/                   Android 工程、资源、测试与详细说明
+ios/                       iOS、WidgetKit、App Intents、测试与打包脚本
 LICENSE                    GPL-3.0 许可证
 ```
 
