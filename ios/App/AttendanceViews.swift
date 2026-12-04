@@ -213,39 +213,40 @@ private struct PunchClockText: View {
 
 struct RecordsView: View {
     let today: Date
-    let log: AttendanceLog
+    let history: AttendanceHistory
     let details: (String) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
     @State private var selectedMonth: String?
 
     var body: some View {
-        let history = AttendanceHistory(log: log)
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let month = history.months.first { $0.id == selectedMonth } ?? history.defaultMonth(at: today)
         ScrollViewReader { scroll in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    AttendanceHeading(title: "打卡", accent: "明细",
-                                      detail: history.dayCount == 0 ? nil : "共 \(history.dayCount) 天有打卡",
-                                      kicker: "DAILY RECORDS")
-                        .id("records-top")
-                    if let month {
-                        if search.isEmpty {
-                            monthChooser(month, in: history.months)
-                            monthRecords(month, showsTitle: false)
-                        } else {
-                            searchResults(history, search: search)
-                        }
+            List {
+                AttendanceHeading(title: "打卡", accent: "明细",
+                                  detail: history.dayCount == 0 ? nil : "共 \(history.dayCount) 天有打卡",
+                                  kicker: "DAILY RECORDS")
+                    .attendanceListRow(padding: 12)
+                    .id("records-top")
+                if let month {
+                    if search.isEmpty {
+                        monthChooser(month, in: history.months)
+                            .attendanceListRow(padding: 8)
+                        monthRows(month)
                     } else {
-                        AttendanceCard {
-                            ContentUnavailableView("暂无打卡记录", systemImage: "clock",
-                                                   description: Text("在「今天」打卡，或从设置导入 JSON。"))
-                        }
+                        searchResults(search)
                     }
+                } else {
+                    AttendanceCard {
+                        ContentUnavailableView("暂无打卡记录", systemImage: "clock",
+                                               description: Text("在「今天」打卡，或从设置导入 JSON。"))
+                    }
+                    .attendanceListRow(padding: 8)
                 }
-                .attendancePage()
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .onChange(of: search) { _, _ in
                 scroll.scrollTo("records-top", anchor: .top)
             }
@@ -256,7 +257,7 @@ struct RecordsView: View {
         .searchable(text: $query, prompt: "搜索所有月份的日期或星期")
     }
 
-    private func searchResults(_ history: AttendanceHistory, search: String) -> some View {
+    private func searchResults(_ search: String) -> some View {
         let matches = history.filtered { key in
             if key.contains(search) { return true }
             guard let date = WorkTime.start(key) else { return false }
@@ -267,13 +268,19 @@ struct RecordsView: View {
         return Group {
             if matches.isEmpty {
                 AttendanceCard { ContentUnavailableView.search(text: search) }
+                    .attendanceListRow(padding: 8)
             } else {
                 let count = matches.reduce(0) { $0 + $1.days.count }
                 Text("找到 \(count) 天记录")
                     .font(.attendanceNumber(.subheadline, weight: .medium))
                     .foregroundStyle(AttendanceStyle.muted)
+                    .attendanceListRow(padding: 8)
                 ForEach(matches) { month in
-                    monthRecords(month, showsTitle: true)
+                    Section {
+                        monthRows(month)
+                    } header: {
+                        monthHeading(month)
+                    }
                 }
             }
         }
@@ -379,36 +386,31 @@ struct RecordsView: View {
         WorkTime.start(key + "-01").map { attendanceDate($0, template: "yyyyMMMM") } ?? key
     }
 
-    private func monthRecords(_ month: AttendanceHistory.Month, showsTitle: Bool) -> some View {
-        AttendanceCard {
-            LazyVStack(alignment: .leading, spacing: 8) {
-                if showsTitle {
-                    HStack {
-                        Label(monthTitle(month.id), systemImage: "calendar")
-                            .font(.headline)
-                            .foregroundStyle(AttendanceStyle.ink)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        Text("\(month.days.count) 天")
-                            .font(.attendanceNumber(.caption, weight: .semibold))
-                            .foregroundStyle(AttendanceStyle.muted)
-                    }
-                }
-                ForEach(month.days, id: \.self) { day in
-                    VStack(spacing: 8) {
-                        if day != month.days.first { Divider().overlay(AttendanceStyle.line) }
-                        recordRow(day)
-                    }
-                }
-            }
+    private func monthHeading(_ month: AttendanceHistory.Month) -> some View {
+        HStack {
+            Label(monthTitle(month.id), systemImage: "calendar")
+                .font(.headline)
+                .foregroundStyle(AttendanceStyle.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Text("\(month.days.count) 天")
+                .font(.attendanceNumber(.caption, weight: .semibold))
+                .foregroundStyle(AttendanceStyle.muted)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func monthRows(_ month: AttendanceHistory.Month) -> some View {
+        ForEach(month.days, id: \.self) { day in
+            recordRow(day, summary: history.summaries[day, default: .init(timestamps: [])])
+                .attendanceListRow(padding: 4)
         }
     }
 
-    private func recordRow(_ key: String) -> some View {
-        let entries = log.rows(on: key)
-        let groups = PunchPeriod.groups(in: entries)
+    private func recordRow(_ key: String, summary: AttendanceHistory.DaySummary) -> some View {
+        let groups = summary.periods
         let date = WorkTime.start(key).map { attendanceDate($0, template: "MMMMdEEE") } ?? key
-        let spokenGroups = groups.map { "\($0.id.rawValue) \($0.timeRange)，\($0.rows.count) 次" }.joined(separator: "；")
+        let spokenGroups = groups.map { "\($0.id.rawValue) \($0.timeRange)，\($0.count) 次" }.joined(separator: "；")
         return Button { details(key) } label: {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 10) {
@@ -422,7 +424,7 @@ struct RecordsView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AttendanceStyle.ink)
                     Spacer(minLength: 2)
-                    Text("共 \(entries.count) 次")
+                    Text("共 \(summary.count) 次")
                         .font(.attendanceNumber(.caption, weight: .medium))
                         .foregroundStyle(AttendanceStyle.muted)
                     Image(systemName: "chevron.right")
@@ -432,16 +434,18 @@ struct RecordsView: View {
                 }
                 periodSummary(groups)
             }
-            .padding(.vertical, 6)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(AttendanceStyle.surface.opacity(0.82), in: RoundedRectangle(cornerRadius: 18))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(date)，共 \(entries.count) 次打卡。\(spokenGroups)")
+        .accessibilityLabel("\(date)，共 \(summary.count) 次打卡。\(spokenGroups)")
         .accessibilityHint("查看单日打卡明细")
         .accessibilityIdentifier("day-record-row")
     }
 
-    private func periodSummary(_ groups: [PunchPeriod.Group]) -> some View {
+    private func periodSummary(_ groups: [AttendanceHistory.DaySummary.PeriodSummary]) -> some View {
         Group {
             if textSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 7) {
@@ -450,7 +454,7 @@ struct RecordsView: View {
                             HStack {
                                 Text(group.id.rawValue)
                                 Spacer(minLength: 0)
-                                Text("\(group.rows.count) 次").font(.attendanceNumber(.footnote))
+                                Text("\(group.count) 次").font(.attendanceNumber(.footnote))
                             }
                             Text(group.timeRange).font(.attendanceNumber(.footnote))
                         }
@@ -465,7 +469,7 @@ struct RecordsView: View {
                             Text(group.timeRange)
                                 .font(.attendanceNumber(.footnote))
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Text("\(group.rows.count) 次")
+                            Text("\(group.count) 次")
                                 .font(.attendanceNumber(.footnote))
                                 .gridColumnAlignment(.trailing)
                         }
@@ -478,6 +482,14 @@ struct RecordsView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(AttendanceStyle.soft.opacity(0.46), in: RoundedRectangle(cornerRadius: 11))
+    }
+}
+
+private extension View {
+    func attendanceListRow(padding: CGFloat = 4) -> some View {
+        listRowInsets(EdgeInsets(top: padding, leading: 18, bottom: padding, trailing: 18))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 }
 

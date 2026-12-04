@@ -232,6 +232,28 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(AttendanceHistory(log: AttendanceLog()).defaultMonth(at: april))
     }
 
+    func testHistorySummarizesLongDayAndPreservesDuplicateCounts() throws {
+        let date = try XCTUnwrap(WorkTime.start("2026-12-04"))
+        let start = WorkTime.milliseconds(date)
+        let morning = start + 9 * 3_600_000
+        let afternoon = start + 15 * 3_600_000
+        let times = [start, start, morning] + (0..<250).map { afternoon + Int64($0 * 1000) }
+        let data = try JSONEncoder().encode(["2026-12-04": ["entries": Array(times.reversed())]])
+        let log = try AttendanceLog(data: data)
+        let key = "2026-12-04"
+        let summary = try XCTUnwrap(AttendanceHistory(log: log).summaries[key])
+        XCTAssertEqual(summary.count, 253)
+        XCTAssertEqual(summary.periods.map(\.id), [.overnight, .morning, .afternoon])
+        XCTAssertEqual(summary.periods.map(\.count), [2, 1, 250])
+        XCTAssertEqual(summary.periods.map(\.timeRange), ["12:00", "9:00", "3:00 – 3:04"])
+
+        var updated = log
+        XCTAssertTrue(updated.remove(date))
+        let after = try XCTUnwrap(AttendanceHistory(log: updated).summaries[key])
+        XCTAssertEqual(after.count, 252)
+        XCTAssertEqual(after.periods.first?.count, 1)
+    }
+
     func testMonthlyReportUsesOneSetOfTotalsForCalendarWeeksAndCSV() throws {
         let log = try AttendanceLog(data: Data(#"{"2026-12-04":{"entries":["2026-12-04T09:00:00+08:00","2026-12-04T18:30:00+08:00"]},"2026-12-05":{"entries":["2026-12-05T09:00:00+08:00","2026-12-05T11:00:00+08:00"]},"2027-01-01":{"entries":[]}}"#.utf8))
         let first = try XCTUnwrap(WorkTime.start("2026-12-01"))

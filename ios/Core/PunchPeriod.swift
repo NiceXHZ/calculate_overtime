@@ -1,6 +1,6 @@
 import Foundation
 
-enum PunchPeriod: String, CaseIterable {
+enum PunchPeriod: String, CaseIterable, Sendable {
     case overnight = "凌晨"
     case morning = "上午"
     case noon = "中午"

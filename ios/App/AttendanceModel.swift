@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 @MainActor @Observable
 final class AttendanceModel {
     private(set) var log = AttendanceLog()
+    private(set) var history = AttendanceHistory(log: AttendanceLog())
     private(set) var holidays: [String: Bool] = [:]
     private(set) var loaded = false
     private(set) var working = false
@@ -28,10 +29,18 @@ final class AttendanceModel {
     private func readSnapshot() async {
         loadGeneration += 1
         let generation = loadGeneration
+        let current = log
         do {
-            let snapshot = try await Task.detached { try SharedAttendance.store(requireGroup: false).load() }.value
+            let update = try await Task.detached { () throws -> (AttendanceLog, AttendanceHistory)? in
+                let snapshot = try SharedAttendance.store(requireGroup: false).load()
+                guard snapshot != current else { return nil }
+                return (snapshot, AttendanceHistory(log: snapshot))
+            }.value
             guard generation == loadGeneration else { return }
-            log = snapshot
+            if let (snapshot, updatedHistory) = update {
+                log = snapshot
+                history = updatedHistory
+            }
             loaded = true
         } catch {
             guard generation == loadGeneration else { return }
@@ -91,15 +100,20 @@ final class AttendanceModel {
     }
 
     func remove(_ date: Date) async {
+        let current = log
         await change(refresh: false) {
             let result = try SharedAttendance.store(requireGroup: false).remove(date)
             if result.changed { SharedAttendance.refreshWidgets() }
-            return result
-        } apply: { result in
-            log = result.log
+            let updatedHistory = result.log == current ? nil : AttendanceHistory(log: result.log)
+            return (result.changed, result.log, updatedHistory)
+        } apply: { changed, snapshot, updatedHistory in
+            if let updatedHistory {
+                log = snapshot
+                history = updatedHistory
+            }
             undoTime = nil
-            report(result.changed ? "已删除打卡" : "这笔打卡已不存在",
-                   feedback: result.changed ? .success : .warning)
+            report(changed ? "已删除打卡" : "这笔打卡已不存在",
+                   feedback: changed ? .success : .warning)
         }
     }
 

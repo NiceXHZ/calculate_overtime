@@ -201,6 +201,8 @@ struct AttendanceLog: Equatable, Sendable {
 
     var latest: Date? { days.values.compactMap { $0.times.last }.max().map(WorkTime.date) }
 
+    func timestamps(on key: String) -> [Int64] { days[key]?.times ?? [] }
+
     func entries(on key: String) -> [Date] { (days[key]?.times ?? []).map(WorkTime.date) }
 
     func rows(on key: String) -> [PunchRow] {
