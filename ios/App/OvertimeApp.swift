@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Combine
+import Observation
 import UniformTypeIdentifiers
 
 @main
@@ -20,8 +21,7 @@ private struct AttendanceHome: View {
     @AppStorage("attendanceHaptics") private var haptics = true
     @AppStorage("attendanceAppearance") private var appearance = "system"
     @State private var tab = TabPage.initial
-    @State private var presentedSheet: AttendanceSheet?
-    @State private var editorSaved = false
+    @State private var sheetRouter = AttendanceSheetRouter()
     @State private var noticeDismissals = 0
     @State private var completedExports = 0
     @State private var importing = false
@@ -64,19 +64,13 @@ private struct AttendanceHome: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.notice)
         .attendanceFeedback(trigger: model.feedbackID) { _, _ in model.feedback }
         .attendanceFeedback(.selection, trigger: tab)
-        .attendanceFeedback(trigger: presentedSheet?.id) { _, new in
-            if new != nil { return .selection }
-            return editorSaved ? nil : .impact(weight: .light, intensity: 0.7)
-        }
         .attendanceFeedback(.selection, trigger: noticeDismissals)
         .attendanceFeedback(trigger: importing) { _, isOpening in isOpening ? .selection : nil }
         .attendanceFeedback(trigger: exporting) { _, isOpening in isOpening ? .selection : nil }
         .attendanceFeedback(.success, trigger: completedExports)
-        .sheet(item: $presentedSheet) { sheet in
-            sheetContent(sheet)
-                .modifier(AttendanceErrorAlert(error: $model.error))
+        .overlay {
+            AttendanceSheetPresenter(router: sheetRouter, model: model, cutoff: cutoff)
         }
-        .modifier(AttendanceErrorAlert(error: $model.error, active: presentedSheet == nil))
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             switch result {
             case .success(let url): Task { await model.importBackup(url) }
@@ -102,16 +96,16 @@ private struct AttendanceHome: View {
                 NavigationStack {
                     TodayView(today: today, log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
                               clockIn: { Task { await model.clockIn() } },
-                              add: { openSheet(.editor(.now)) },
-                              details: { openSheet(.day(day)) },
+                              add: { sheetRouter.present(.editor(.now)) },
+                              details: { sheetRouter.present(.day(day)) },
                               loadYear: { await model.loadHolidays(for: $0) })
                 }
             }
             Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
                 NavigationStack {
-                    RecordsView(today: today, history: model.history, details: { openSheet(.day($0)) })
+                    RecordsView(today: today, history: model.history, details: { sheetRouter.present(.day($0)) })
                         .toolbar {
-                            Button("补录", systemImage: "plus") { openSheet(.editor(.now)) }
+                            Button("补录", systemImage: "plus") { sheetRouter.present(.editor(.now)) }
                                 .disabled(!model.loaded || model.working)
                         }
                 }
@@ -119,10 +113,10 @@ private struct AttendanceHome: View {
             Tab("统计", systemImage: "chart.bar", value: TabPage.statistics) {
                 NavigationStack {
                     StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff, todayKey: day, loaded: model.loaded,
-                                   select: { openSheet(.day($0)) },
+                                   select: { sheetRouter.present(.day($0)) },
                                    loadYear: { await model.loadHolidays(for: $0) },
                                    export: exportCSV,
-                                   share: { openSheet(.report($0, $1)) })
+                                   share: { sheetRouter.present(.report($0, $1)) })
                 }
             }
             Tab("设置", systemImage: "gearshape", value: TabPage.settings) {
@@ -215,32 +209,6 @@ private struct AttendanceHome: View {
         }
     }
 
-    private func openSheet(_ sheet: AttendanceSheet) {
-        guard presentedSheet == nil else { return }
-        editorSaved = false
-        presentedSheet = sheet
-    }
-
-    @ViewBuilder
-    private func sheetContent(_ sheet: AttendanceSheet) -> some View {
-        switch sheet {
-        case .day(let key):
-            DayDetail(key: key, timestamps: model.log.timestamps(on: key),
-                      overtime: model.log.overtime(on: key, cutoff: cutoff, holiday: model.holidays[key]),
-                      working: model.working,
-                      add: { await model.add($0) },
-                      remove: { date in Task { await model.remove(date) } })
-                .task(id: key) { await model.loadHolidays(for: String(key.prefix(4))) }
-        case .editor(let date):
-            EntryEditorSheet(date: date, working: model.working, save: { await model.add($0) }) { result in
-                editorSaved = result == .saved
-                presentedSheet = nil
-            }
-        case .report(let report, let scheme):
-            MonthlyReportShareView(report: report, scheme: scheme)
-        }
-    }
-
     private func prepareExport(_ data: Data, type: UTType, name: String) {
         document = AttendanceDocument(data)
         exportType = type
@@ -251,6 +219,65 @@ private struct AttendanceHome: View {
     private func exportCSV(_ month: String, _ rows: [String]) {
         let csv = (["日期,打卡次数,加班秒数"] + rows).joined(separator: "\r\n")
         prepareExport(Data(("\u{FEFF}" + csv + "\r\n").utf8), type: .commaSeparatedText, name: "overtime-\(month)")
+    }
+}
+
+@MainActor
+@Observable
+private final class AttendanceSheetRouter {
+    var item: AttendanceSheet?
+    @ObservationIgnored private(set) var editorSaved = false
+
+    func present(_ sheet: AttendanceSheet) {
+        guard item == nil else { return }
+        editorSaved = false
+        item = sheet
+    }
+
+    func closeEditor(_ result: EntryEditor.Result) {
+        editorSaved = result == .saved
+        item = nil
+    }
+}
+
+private struct AttendanceSheetPresenter: View {
+    @Bindable var router: AttendanceSheetRouter
+    @Bindable var model: AttendanceModel
+    let cutoff: Int
+    @State private var dismissals = 0
+
+    var body: some View {
+        // Only the presenter observes the sheet binding; the tab tree stays mounted.
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .attendanceFeedback(trigger: router.item?.id) { _, item in item == nil ? nil : .selection }
+            .attendanceFeedback(.impact(weight: .light, intensity: 0.7), trigger: dismissals)
+            .sheet(item: $router.item, onDismiss: {
+                if !router.editorSaved { dismissals &+= 1 }
+            }) { sheet in
+                content(for: sheet)
+                    .modifier(AttendanceErrorAlert(error: $model.error))
+            }
+            .modifier(AttendanceErrorAlert(error: $model.error, active: router.item == nil))
+    }
+
+    @ViewBuilder
+    private func content(for sheet: AttendanceSheet) -> some View {
+        switch sheet {
+        case .day(let key):
+            DayDetail(key: key, timestamps: model.log.timestamps(on: key),
+                      overtime: model.log.overtime(on: key, cutoff: cutoff, holiday: model.holidays[key]),
+                      working: model.working,
+                      add: { await model.add($0) },
+                      remove: { date in Task { await model.remove(date) } })
+                .task(id: key) { await model.loadHolidays(for: String(key.prefix(4))) }
+        case .editor(let date):
+            EntryEditorSheet(date: date, working: model.working, save: { await model.add($0) },
+                             close: router.closeEditor)
+        case .report(let report, let scheme):
+            MonthlyReportShareView(report: report, scheme: scheme)
+        }
     }
 }
 

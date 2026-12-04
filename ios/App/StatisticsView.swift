@@ -289,7 +289,7 @@ struct MonthlyReportContent: View {
 
     private func todayOutline(_ ink: Color, cornerRadius: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: cornerRadius)
-            .strokeBorder(ink, lineWidth: 1.5)
+            .strokeBorder(ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 3]))
             .allowsHitTesting(false)
     }
 
@@ -479,7 +479,7 @@ struct MonthlyReportContent: View {
             }
             if let today = report.days.first(where: \.isToday) {
                 Label {
-                    Text(select != nil ? "实线边框标记今天，点日期查看打卡" : "实线边框标记今天")
+                    Text(select != nil ? "虚线边框标记今天，点日期查看打卡" : "虚线边框标记今天")
                 } icon: {
                     todayOutline(calendarInk(for: today.heatLevel), cornerRadius: 3)
                         .background(AttendanceStyle.heat[today.heatLevel], in: RoundedRectangle(cornerRadius: 3))
