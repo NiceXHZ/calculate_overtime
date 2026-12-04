@@ -12,6 +12,7 @@ struct TodayView: View {
     let details: () -> Void
     let loadYear: (String) async -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .caption) private var periodWidth = 38.0
 
     var body: some View {
         let day = WorkTime.day(today)
@@ -167,12 +168,18 @@ struct TodayView: View {
                             .foregroundStyle(AttendanceStyle.muted)
                             ForEach(group.rows.reversed()) { entry in
                                 if entry.id != group.rows.last?.id { Divider().overlay(AttendanceStyle.line) }
-                                HStack(spacing: 11) {
-                                    AttendanceIcon(symbol: "clock")
+                                HStack(spacing: 10) {
+                                    Text(group.id.rawValue)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(AttendanceStyle.tint)
+                                        .frame(width: periodWidth, alignment: .leading)
                                     Text(WorkTime.time(entry.time, includesSeconds: true))
                                         .font(.system(.body, design: .monospaced).weight(.semibold))
+                                        .monospacedDigit()
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .foregroundStyle(AttendanceStyle.ink)
+                                .accessibilityElement(children: .combine)
                             }
                         }
                     }
@@ -336,52 +343,58 @@ struct DayDetail: View {
     let working: Bool
     let add: () -> Void
     let remove: (Date) -> Void
-    @State private var deleting: Int64?
-    @ScaledMetric(relativeTo: .body) private var rowHeight = 47.0
-    @ScaledMetric(relativeTo: .footnote) private var sectionHeight = 30.0
+    @State private var pendingDelete: TimeRow?
+    @ScaledMetric(relativeTo: .caption) private var periodWidth = 38.0
 
     var body: some View {
         let times = Dictionary(grouping: entries, by: \.id.milliseconds)
             .map { TimeRow(id: $0.key, count: $0.value.count) }
             .sorted { $0.id < $1.id }
-        let byPeriod = Dictionary(grouping: times, by: \.period)
+        let sections = PunchPeriod.allCases.compactMap { period in
+            let rows = times.filter { $0.period == period }
+            return rows.isEmpty ? nil : PeriodSection(id: period, rows: rows)
+        }
         NavigationStack {
             List {
-                Section("当日概览") {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
-                            Text("打卡 \(entries.count) 次")
-                            Spacer(minLength: 0)
-                            Text("加班 \(WorkTime.duration(overtime))")
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("打卡 \(entries.count) 次")
-                            Text("加班 \(WorkTime.duration(overtime))")
-                        }
-                    }
-                    .monospacedDigit()
-                    .frame(minHeight: 30)
+                Section {
+                    overview
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listSectionSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 2, trailing: 16))
                 }
-                if times.isEmpty {
-                    Section("打卡明细") {
+                if sections.isEmpty {
+                    Section {
                         Label("这天没有打卡", systemImage: "clock")
+                            .font(.subheadline)
                             .foregroundStyle(AttendanceStyle.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(AttendanceStyle.surface.opacity(0.72),
+                                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listSectionSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
                     }
                 }
-                ForEach(PunchPeriod.allCases, id: \.self) { period in
-                    if let rows = byPeriod[period] {
-                        Section(period.rawValue) {
-                            ForEach(rows) { row in timeRow(row) }
+                ForEach(sections) { section in
+                    Section {
+                        ForEach(section.rows) { row in
+                            timeRow(row, period: section.id)
                         }
+                    } header: {
+                        periodHeader(section.id, count: section.punchCount)
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .listSectionSpacing(12)
+            .listStyle(.plain)
+            .listSectionSpacing(8)
             .contentMargins(.top, 8, for: .scrollContent)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: entries.map(\.id))
-            .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: deleting)
             .scrollContentBackground(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .environment(\.defaultMinListRowHeight, 44)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: entries.map(\.id))
             .background { AttendanceBackdrop() }
             .navigationTitle("打卡明细 · " + key)
             .navigationBarTitleDisplayMode(.inline)
@@ -392,90 +405,185 @@ struct DayDetail: View {
                         .disabled(working || key > WorkTime.day(.now))
                 }
             }
+            .overlay(alignment: .bottom) {
+                if let pendingDelete {
+                    confirmation(for: pendingDelete)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: pendingDelete?.id)
+            .onChange(of: pendingDelete?.id) { _, _ in
+                guard let row = pendingDelete else { return }
+                AccessibilityNotification.Announcement(
+                    "删除 \(row.period.rawValue) \(WorkTime.detailTime(row.time)) 的打卡？"
+                ).post()
+            }
         }
-        .presentationDetents(detailDetents(rows: times.count, sections: byPeriod.count))
+        .presentationDetents([.fraction(0.618)])
         .presentationDragIndicator(.visible)
-        .presentationContentInteraction(.scrolls)
     }
 
-    private func detailDetents(rows: Int, sections: Int) -> Set<PresentationDetent> {
-        let visibleRows = max(rows, 1) + 2
-        let visibleSections = max(sections, 1) + 1
-        let confirmation = deleting == nil ? 0.0 : rowHeight + sectionHeight + 10
-        let contentHeight = 68 + CGFloat(visibleRows) * rowHeight
-            + CGFloat(visibleSections) * sectionHeight + confirmation
-        if contentHeight >= 590 { return [.large] }
-        return [.height(ceil(contentHeight))]
-    }
-
-    private func timeRow(_ row: TimeRow) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 10) {
-                Text(WorkTime.detailTime(row.time))
-                    .font(.system(.body, design: .monospaced).weight(.medium))
-                    .foregroundStyle(AttendanceStyle.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel("打卡时间 \(WorkTime.detailTime(row.time))")
-                if row.count > 1 {
-                    Text("×\(row.count)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(AttendanceStyle.muted)
-                        .accessibilityLabel("同一时间 \(row.count) 笔")
-                }
-                Button {
-                    deleting = deleting == row.id ? nil : row.id
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.subheadline)
-                        .foregroundStyle(AttendanceStyle.muted)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("删除 \(WorkTime.detailTime(row.time)) 的打卡")
-                .accessibilityIdentifier("punch-delete-button")
-                .disabled(working)
+    private var overview: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                overviewMetric("打卡", value: "\(entries.count) 次")
+                Divider().frame(height: 34)
+                overviewMetric("加班", value: WorkTime.duration(overtime))
+                Spacer(minLength: 0)
             }
-            .padding(.leading, 12)
-            if deleting == row.id {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("删除 \(WorkTime.detailTime(row.time)) 的一笔打卡？")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(AttendanceStyle.ink)
-                    HStack(spacing: 16) {
-                        Button { deleting = nil } label: {
-                            Text("取消").frame(minWidth: 44, minHeight: 44)
-                        }
-                        .foregroundStyle(AttendanceStyle.muted)
-                        Button(role: .destructive) {
-                            deleting = nil
-                            remove(row.time)
-                        } label: {
-                            Text("确认删除").fontWeight(.semibold).frame(minWidth: 44, minHeight: 44)
-                        }
-                        .accessibilityIdentifier("confirm-inline-delete")
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.footnote)
-                    .frame(minHeight: 44, alignment: .leading)
-                }
-                .padding(.top, 9)
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(AttendanceStyle.soft, in: RoundedRectangle(cornerRadius: 12))
-                .padding(.bottom, 8)
-                .transition(.opacity)
-                .disabled(working)
+            VStack(alignment: .leading, spacing: 8) {
+                overviewMetric("打卡", value: "\(entries.count) 次")
+                overviewMetric("加班", value: WorkTime.duration(overtime))
             }
         }
-        .swipeActions(allowsFullSwipe: false) {
-            Button("删除", systemImage: "trash") { deleting = row.id }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AttendanceStyle.surface.opacity(0.72),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(AttendanceStyle.line.opacity(0.35))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func overviewMetric(_ label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(AttendanceStyle.muted)
+            Text(value)
+                .font(.system(.body, design: .rounded, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(AttendanceStyle.ink)
+        }
+    }
+
+    private func periodHeader(_ period: PunchPeriod, count: Int) -> some View {
+        HStack(spacing: 8) {
+            Text(period.rawValue)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(AttendanceStyle.ink)
+            Text("\(count) 次")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(AttendanceStyle.muted)
+            Spacer(minLength: 0)
+        }
+        .textCase(nil)
+        .listRowInsets(EdgeInsets(top: 8, leading: 28, bottom: 2, trailing: 16))
+    }
+
+    private func timeRow(_ row: TimeRow, period: PunchPeriod) -> some View {
+        HStack(spacing: 10) {
+            Text(period.rawValue)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AttendanceStyle.tint)
+                .frame(width: periodWidth, alignment: .leading)
+                .accessibilityHidden(true)
+            Text(WorkTime.detailTime(row.time))
+                .font(.system(.body, design: .monospaced).weight(.medium))
+                .monospacedDigit()
+                .foregroundStyle(AttendanceStyle.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("\(period.rawValue) \(WorkTime.detailTime(row.time))")
+            if row.count > 1 {
+                Text("×\(row.count)")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(AttendanceStyle.muted)
+                    .accessibilityLabel("同一时间 \(row.count) 笔")
+            }
+            Button {
+                pendingDelete = pendingDelete?.id == row.id ? nil : row
+            } label: {
+                Image(systemName: "trash")
+                    .font(.subheadline)
+                    .foregroundStyle(AttendanceStyle.muted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("删除 \(period.rawValue) \(WorkTime.detailTime(row.time)) 的打卡")
+            .accessibilityIdentifier("punch-delete-button")
+            .disabled(working)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .frame(minHeight: 48)
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(pendingDelete?.id == row.id ? AttendanceStyle.soft.opacity(0.9)
+                                                  : AttendanceStyle.soft.opacity(0.5))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(AttendanceStyle.line.opacity(0.35))
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listSectionSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("删除", systemImage: "trash") { pendingDelete = row }
                 .tint(.red)
                 .disabled(working)
         }
         .accessibilityAction(named: Text("删除一笔打卡")) {
-            if !working { deleting = row.id }
+            if !working { pendingDelete = row }
         }
+    }
+
+    private func confirmation(for row: TimeRow) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "trash.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.red)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("删除这笔打卡？")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AttendanceStyle.ink)
+                    Text("\(row.period.rawValue) · \(WorkTime.detailTime(row.time))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(AttendanceStyle.muted)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 10) {
+                Button("取消") { pendingDelete = nil }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .buttonStyle(.glass)
+                    .accessibilityIdentifier("cancel-inline-delete")
+                Button(role: .destructive) {
+                    pendingDelete = nil
+                    remove(row.time)
+                } label: {
+                    Text("确认删除")
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.red)
+                .accessibilityIdentifier("confirm-inline-delete")
+            }
+            .font(.subheadline)
+        }
+        .padding(14)
+        .background(AttendanceStyle.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(AttendanceStyle.line.opacity(0.5))
+        }
+        .shadow(color: AttendanceStyle.ink.opacity(0.16), radius: 16, y: 6)
+    }
+
+    private struct PeriodSection: Identifiable {
+        let id: PunchPeriod
+        let rows: [TimeRow]
+        var punchCount: Int { rows.reduce(0) { $0 + $1.count } }
     }
 
     private struct TimeRow: Identifiable {
@@ -495,28 +603,26 @@ struct EntryEditor: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 0) {
-                    DatePicker("打卡日期", selection: $date, in: ...Date.now, displayedComponents: .date)
-                        .frame(minHeight: 46)
-                        .accessibilityIdentifier("entry-editor-date")
-                    Divider()
-                    DatePicker("打卡时间", selection: $date, in: ...Date.now, displayedComponents: .hourAndMinute)
-                        .frame(minHeight: 46)
-                        .accessibilityIdentifier("entry-editor-time")
-                }
-                .datePickerStyle(.compact)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 4)
-                .background(AttendanceStyle.surface, in: RoundedRectangle(cornerRadius: 18))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { height in
-                    if height > 0 { fieldsHeight = height }
-                }
+            VStack(spacing: 0) {
+                DatePicker("打卡日期", selection: $date, in: ...Date.now, displayedComponents: .date)
+                    .frame(minHeight: 46)
+                    .accessibilityIdentifier("entry-editor-date")
+                Divider()
+                DatePicker("打卡时间", selection: $date, in: ...Date.now, displayedComponents: .hourAndMinute)
+                    .frame(minHeight: 46)
+                    .accessibilityIdentifier("entry-editor-time")
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .datePickerStyle(.compact)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+            .background(AttendanceStyle.surface, in: RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { height in
+                if height > 0 { fieldsHeight = height }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .disabled(working)
             .background { AttendanceBackdrop() }
             .navigationTitle("补录打卡")
@@ -542,7 +648,6 @@ struct EntryEditor: View {
         .environment(\.timeZone, WorkTime.zone)
         .presentationDetents([.height(fieldsHeight + 56)])
         .presentationDragIndicator(.visible)
-        .presentationContentInteraction(.scrolls)
         .interactiveDismissDisabled(working)
     }
 }

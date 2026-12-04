@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.4.1"
-    CURRENT_PROJECT_VERSION: "10"
+    MARKETING_VERSION: "1.4.2"
+    CURRENT_PROJECT_VERSION: "11"
     OVERTIME_APP_GROUP: group.com.nicexhz.overtime
     TARGETED_DEVICE_FAMILY: "1"
 targets:

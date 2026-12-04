@@ -160,10 +160,16 @@ struct MonthlyReportContent: View {
                     calendarGrid
                     Divider().overlay(AttendanceStyle.line.opacity(0.5)).padding(.horizontal, 11)
                     heatLegend.padding(.horizontal, 11)
+                    if !report.hasHolidayData {
+                        Label("暂无该年节假日数据，暂按星期计算 · 北京时间", systemImage: "globe.asia.australia")
+                            .font(.caption)
+                            .foregroundStyle(AttendanceStyle.muted)
+                            .padding(.horizontal, 11)
+                    }
                 }
             }
+            monthlyGlance
             monthRhythm
-            calculationRules
         }
     }
 
@@ -270,6 +276,95 @@ struct MonthlyReportContent: View {
         .accessibilityLabel("\(spokenDate)，\(day.punches) 次打卡，加班 \(WorkTime.duration(day.overtimeSeconds))")
     }
 
+    private var monthlyGlance: some View {
+        AttendanceCard(usesMaterial: liveMaterial) {
+            VStack(alignment: .leading, spacing: 13) {
+                reportSection("月度一瞥", kicker: "MONTHLY GLANCE", symbol: "sparkles")
+                Text(glanceHeadline)
+                    .font(.system(.title3, design: .serif, weight: .semibold))
+                    .foregroundStyle(AttendanceStyle.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(glanceNarrative)
+                    .font(.subheadline)
+                    .foregroundStyle(AttendanceStyle.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let busiest = report.busiest, let date = WorkTime.start(busiest.key) {
+                    busiestDay(busiest, date: date)
+                }
+            }
+        }
+    }
+
+    private var glanceHeadline: String {
+        if report.overtimeDayCount > 0 {
+            return "这月有 \(report.overtimeDayCount) 天，多努力了一点"
+        }
+        if report.recordedDayCount > 0 { return "按自己的节奏，刚刚好" }
+        return "留白，也是一种节奏"
+    }
+
+    private var glanceNarrative: String {
+        if let busiest = report.busiest, let date = WorkTime.start(busiest.key) {
+            return "\(attendanceDate(date, template: "MMMMd"))是加班最多的一天，留下了 \(WorkTime.duration(busiest.overtimeSeconds))的记录。"
+        }
+        if report.recordedDayCount > 0 {
+            return "目前没有产生加班时长。完整的打卡，依然值得被记下。"
+        }
+        return "这个月还没有记录。可以切换月份回看，也可以补上遗漏的打卡。"
+    }
+
+    @ViewBuilder
+    private func busiestDay(_ day: MonthlyReport.Day, date: Date) -> some View {
+        let content = HStack(spacing: 12) {
+            AttendanceIcon(symbol: "flame")
+            VStack(alignment: .leading, spacing: 3) {
+                Text("最多的一天")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AttendanceStyle.tint)
+                Text(attendanceDate(date, template: "MMMMdEEEE"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AttendanceStyle.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(WorkTime.duration(day.overtimeSeconds))
+                    .font(.system(.body, design: .rounded, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(AttendanceStyle.ink)
+                Text("加班")
+                    .font(.caption2)
+                    .foregroundStyle(AttendanceStyle.muted)
+            }
+            if select != nil {
+                Image(systemName: "arrow.up.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AttendanceStyle.tint)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AttendanceStyle.soft.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(AttendanceStyle.line.opacity(0.45))
+        }
+        .contentShape(Rectangle())
+
+        if let select {
+            Button { select(day.key) } label: { content }
+                .buttonStyle(.plain)
+                .accessibilityLabel("最多的一天，\(attendanceDate(date, template: "yyyyMMMMdEEEE"))，加班 \(WorkTime.duration(day.overtimeSeconds))")
+                .accessibilityHint("查看当日打卡明细")
+                .accessibilityIdentifier("busiest-day")
+        } else {
+            content
+                .accessibilityElement(children: .combine)
+        }
+    }
+
     private var monthRhythm: some View {
         let maximum = max(report.weekTotals.max() ?? 0, 1)
         return AttendanceCard(usesMaterial: liveMaterial) {
@@ -297,26 +392,9 @@ struct MonthlyReportContent: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                if let busiest = report.busiest, let date = WorkTime.start(busiest.key) {
-                    Divider()
-                    if let select {
-                        Button { select(busiest.key) } label: {
-                            Label(busiestLabel(date), systemImage: "arrow.up.right")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(minHeight: 44)
-                        }
-                        .accessibilityHint(WorkTime.duration(busiest.overtimeSeconds))
-                    } else {
-                        LabeledContent(busiestLabel(date), value: WorkTime.duration(busiest.overtimeSeconds))
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(AttendanceStyle.ink)
-                    }
-                }
             }
         }
     }
-
-    private func busiestLabel(_ date: Date) -> String { "最多的一天 · \(attendanceDate(date, template: "MMMMd"))" }
 
     private func metric(_ label: String, symbol: String, value: String, unit: String, note: String,
                         highlighted: Bool = false) -> some View {
@@ -354,29 +432,6 @@ struct MonthlyReportContent: View {
 
     private func hours(_ seconds: Double) -> String {
         (seconds / 3600).formatted(.number.precision(.fractionLength(0...1)))
-    }
-
-    private var calculationRules: some View {
-        let time = String(format: "%02d:%02d", report.cutoff / 60, report.cutoff % 60)
-        return AttendanceCard(usesMaterial: liveMaterial) {
-            VStack(alignment: .leading, spacing: 12) {
-                reportSection("怎么算加班", kicker: "CALCULATION", symbol: "info")
-                rule("工作日", detail: "只计当天最后一次打卡超过 \(time) 的部分。")
-                Divider().overlay(AttendanceStyle.line.opacity(0.5))
-                rule("休息日", detail: "按首末两次打卡的间隔计算，仅打卡一次时暂不计入。")
-                Label(report.hasHolidayData ? "法定节假日和调休优先 · 北京时间" : "暂无该年节假日数据，暂按星期计算 · 北京时间",
-                      systemImage: "globe.asia.australia")
-                    .font(.footnote)
-                    .foregroundStyle(AttendanceStyle.muted)
-            }
-        }
-    }
-
-    private func rule(_ label: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(AttendanceStyle.ink)
-            Text(detail).font(.footnote).foregroundStyle(AttendanceStyle.muted)
-        }
     }
 
     private var heatLegend: some View {

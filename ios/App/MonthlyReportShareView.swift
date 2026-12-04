@@ -24,7 +24,7 @@ struct MonthlyReportShareView: View {
                         .resizable()
                         .scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .accessibilityLabel("\(monthTitle)加班月报图片，包含指标、月历和每周加班")
+                        .accessibilityLabel("\(monthTitle)加班月报图片，包含指标、月历、月度一瞥和每周加班")
                         .accessibilityIdentifier("monthly-report-image")
                         .padding(16)
                 } else if message == nil {

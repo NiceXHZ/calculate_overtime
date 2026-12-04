@@ -70,7 +70,7 @@ extension ReportSharingTests {
     }
 
     @MainActor
-    func testRecordDeletionConfirmsBelowItsOwnRow() {
+    func testRecordDeletionUsesStableConfirmation() {
         let app = XCUIApplication()
         app.launch()
         let record = app.buttons["记录打卡"].firstMatch
@@ -100,14 +100,15 @@ extension ReportSharingTests {
         XCTAssertTrue(delete.waitForExistence(timeout: 10))
         XCTAssertTrue(delete.isHittable, "The first punch must be reachable without scrolling")
         XCTAssertLessThan(delete.frame.maxY, app.frame.maxY - 8)
+        XCTAssertTrue(["凌晨", "上午", "中午", "下午", "晚上"].contains { delete.label.contains($0) })
         let snapshot = XCTAttachment(screenshot: app.screenshot())
-        snapshot.name = "compact-day-detail"
+        snapshot.name = "day-detail-periods"
         snapshot.lifetime = .keepAlways
         add(snapshot)
         delete.tap()
         let confirm = app.buttons["confirm-inline-delete"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        XCTAssertGreaterThanOrEqual(confirm.frame.midY, delete.frame.maxY)
-        XCTAssertLessThan(confirm.frame.midY - delete.frame.maxY, 100)
+        XCTAssertTrue(app.buttons["cancel-inline-delete"].exists)
+        XCTAssertTrue(delete.exists, "The punch row stays in place while confirmation floats above it")
     }
 }
