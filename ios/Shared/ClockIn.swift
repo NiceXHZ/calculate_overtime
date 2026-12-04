@@ -33,10 +33,10 @@ enum SharedAttendance {
         return AttendanceStore(directory: local.appendingPathComponent("Attendance", isDirectory: true))
     }
 
-    static func clockIn(at time: Date, requireGroup: Bool) throws -> Bool {
-        let didClockIn = try store(requireGroup: requireGroup).clockIn(at: time)
-        if didClockIn { refreshWidgets() }
-        return didClockIn
+    static func clockIn(at time: Date, requireGroup: Bool) throws -> AttendanceStore.Mutation {
+        let result = try store(requireGroup: requireGroup).recordClockIn(at: time)
+        if result.changed { refreshWidgets() }
+        return result
     }
 
     static func refreshWidgets() {
@@ -50,7 +50,7 @@ struct RecordClockInIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let now = Date.now
-        if try SharedAttendance.clockIn(at: now, requireGroup: false) {
+        if try SharedAttendance.clockIn(at: now, requireGroup: false).changed {
             let recordedTime = WorkTime.date(WorkTime.milliseconds(now))
             return .result(dialog: "已打卡，\(WorkTime.time(recordedTime))。")
         }

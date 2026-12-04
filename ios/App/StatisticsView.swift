@@ -48,6 +48,7 @@ struct StatisticsView: View {
         }
         .task(id: year) { await loadYear(year) }
         .task(id: input) {
+            guard updatedReport?.input != input else { return }
             let result = await Task.detached(priority: .userInitiated) {
                 MonthlyReport(month: input.month, todayKey: input.todayKey, log: input.log,
                               cutoff: input.cutoff, holidays: input.holidays)

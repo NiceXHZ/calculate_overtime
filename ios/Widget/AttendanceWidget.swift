@@ -16,18 +16,27 @@ private struct ClockSummary {
     let monthCount: Int
     let recentDays: [RecentDay]
 
-    init(log: AttendanceLog, date: Date) {
+    init(log: AttendanceLog, date: Date, previous: ClockSummary? = nil, previousDate: Date? = nil) {
         let dayKey = WorkTime.day(date)
-        let recordedDays = log.dates.filter { log.entryCount(on: $0) > 0 }
-        let currentMonth = recordedDays.filter { $0.hasPrefix(dayKey.prefix(7)) }
-        latest = log.latest
+        let monthKey = dayKey.prefix(7)
         todayCount = log.entryCount(on: dayKey)
-        monthDays = currentMonth.count
-        monthCount = currentMonth.reduce(0) { $0 + log.entryCount(on: $1) }
-        recentDays = recordedDays.suffix(4).reversed().compactMap { key in
-            let entries = log.entries(on: key)
-            guard let first = entries.first, let last = entries.last else { return nil }
-            return RecentDay(id: key, first: first, last: last, count: entries.count)
+
+        if let previous, let previousDate, WorkTime.day(previousDate).prefix(7) == monthKey {
+            latest = previous.latest
+            recentDays = previous.recentDays
+            monthDays = previous.monthDays
+            monthCount = previous.monthCount
+        } else {
+            let recordedDays = log.dates.filter { log.entryCount(on: $0) > 0 }
+            latest = previous?.latest ?? log.latest
+            let currentMonth = recordedDays.filter { $0.hasPrefix(monthKey) }
+            monthDays = currentMonth.count
+            monthCount = currentMonth.reduce(0) { $0 + log.entryCount(on: $1) }
+            recentDays = previous?.recentDays ?? recordedDays.suffix(4).reversed().compactMap { key in
+                let times = log.timestamps(on: key)
+                guard let first = times.first, let last = times.last else { return nil }
+                return RecentDay(id: key, first: WorkTime.date(first), last: WorkTime.date(last), count: times.count)
+            }
         }
     }
 }
@@ -71,7 +80,8 @@ private struct ClockProvider: TimelineProvider {
                 entries.append(ClockEntry(date: expiry, summary: entry.summary))
             }
         }
-        entries.append(ClockEntry(date: tomorrow, summary: ClockSummary(log: log, date: tomorrow)))
+        entries.append(ClockEntry(date: tomorrow, summary: ClockSummary(log: log, date: tomorrow,
+                                                                          previous: entry.summary, previousDate: entry.date)))
         completion(Timeline(entries: entries, policy: .after(tomorrow)))
     }
 

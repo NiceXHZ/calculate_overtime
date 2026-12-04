@@ -52,9 +52,9 @@ final class AttendanceModel {
     func clockIn() async {
         let now = Date.now
         await change {
-            let didClockIn = try SharedAttendance.clockIn(at: now, requireGroup: false)
-            return didClockIn ? WorkTime.date(WorkTime.milliseconds(now)) : nil
-        } apply: { time in
+            try SharedAttendance.clockIn(at: now, requireGroup: false)
+        } apply: { changed in
+            let time = changed ? WorkTime.date(WorkTime.milliseconds(now)) : nil
             if let time {
                 undoTime = time
                 undoUntil = Date.now.addingTimeInterval(5)
@@ -62,14 +62,15 @@ final class AttendanceModel {
                 undoTime = nil
             }
             report(time.map { "已打卡 · \(WorkTime.time($0))" } ?? "刚刚已经打卡",
-                   feedback: time == nil ? .warning : .success)
+                   feedback: changed ? .success : .warning)
         }
     }
 
     func add(_ date: Date) async -> Bool {
         await change {
-            try SharedAttendance.store(requireGroup: false).add(date)
+            let result = try SharedAttendance.store(requireGroup: false).add(date)
             SharedAttendance.refreshWidgets()
+            return result
         } apply: { _ in
             undoTime = nil
             report("已补录 · \(WorkTime.time(date))", feedback: .success)
@@ -100,17 +101,11 @@ final class AttendanceModel {
     }
 
     func remove(_ date: Date) async {
-        let current = log
-        await change(refresh: false) {
+        await change {
             let result = try SharedAttendance.store(requireGroup: false).remove(date)
             if result.changed { SharedAttendance.refreshWidgets() }
-            let updatedHistory = result.log == current ? nil : AttendanceHistory(log: result.log)
-            return (result.changed, result.log, updatedHistory)
-        } apply: { changed, snapshot, updatedHistory in
-            if let updatedHistory {
-                log = snapshot
-                history = updatedHistory
-            }
+            return result
+        } apply: { changed in
             undoTime = nil
             report(changed ? "已删除打卡" : "这笔打卡已不存在",
                    feedback: changed ? .success : .warning)
@@ -123,8 +118,9 @@ final class AttendanceModel {
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             let attributes = try url.resourceValues(forKeys: [.fileSizeKey])
             guard (attributes.fileSize ?? 0) <= AttendanceLog.maxBytes else { throw AttendanceError.tooLarge }
-            try SharedAttendance.store(requireGroup: false).merge(Data(contentsOf: url))
-            SharedAttendance.refreshWidgets()
+            let result = try SharedAttendance.store(requireGroup: false).merge(Data(contentsOf: url))
+            if result.changed { SharedAttendance.refreshWidgets() }
+            return result
         } apply: { _ in
             undoTime = nil
             report("已合并打卡记录", feedback: .success)
@@ -153,19 +149,27 @@ final class AttendanceModel {
     }
 
     @discardableResult
-    private func change<Result: Sendable>(
-        refresh: Bool = true,
-        _ operation: @escaping @Sendable () throws -> Result,
-        apply: (Result) -> Void
+    private func change(
+        _ operation: @escaping @Sendable () throws -> AttendanceStore.Mutation,
+        apply: (Bool) -> Void
     ) async -> Bool {
         guard !working else { return false }
         working = true
         loadGeneration += 1
         defer { working = false }
+        let current = log
         do {
-            let result = try await Task.detached(operation: operation).value
-            if refresh { await readSnapshot() }
-            apply(result)
+            let (result, updatedHistory) = try await Task.detached {
+                let result = try operation()
+                let updatedHistory = result.log == current ? nil : AttendanceHistory(log: result.log)
+                return (result, updatedHistory)
+            }.value
+            if let updatedHistory {
+                log = result.log
+                history = updatedHistory
+            }
+            loaded = true
+            apply(result.changed)
             return true
         } catch {
             self.error = error.localizedDescription

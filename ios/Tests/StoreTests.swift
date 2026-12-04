@@ -16,6 +16,24 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(records.latest, date.addingTimeInterval(3))
     }
 
+    func testMutationReturnsTheSavedSnapshotAndReportsNoChangeForDuplicate() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AttendanceStore(directory: directory)
+        let date = try XCTUnwrap(WorkTime.start("2026-12-04"))
+        let saved = try store.recordClockIn(at: date)
+        XCTAssertTrue(saved.changed)
+        XCTAssertEqual(saved.log, try store.load())
+        let duplicate = try store.recordClockIn(at: date.addingTimeInterval(1))
+        XCTAssertFalse(duplicate.changed)
+        XCTAssertEqual(duplicate.log, saved.log)
+
+        let exported = try saved.log.encoded()
+        let merged = try store.merge(exported)
+        XCTAssertFalse(merged.changed)
+        XCTAssertEqual(merged.log, saved.log)
+    }
+
     func testImportPreservesFieldsAndDuplicateMultiplicity() throws {
         let raw = Data(#"{"2026-12-04":{"tag":"保留","entries":["2026-12-04T18:30:00.123+08:00","2026-12-04T18:30:00.123+08:00"]}}"#.utf8)
         let backup = try AttendanceLog(data: raw)

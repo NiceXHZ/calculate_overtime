@@ -12,10 +12,19 @@ struct TodayView: View {
     let details: () -> Void
     let loadYear: (String) async -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var timeline: DayDetailRows?
+    @State private var timelineInput: TimelineInput?
+
+    private struct TimelineInput: Equatable {
+        let day: String
+        let timestamps: [Int64]
+    }
 
     var body: some View {
         let day = WorkTime.day(today)
-        let entries = log.rows(on: day)
+        let input = TimelineInput(day: day, timestamps: log.timestamps(on: day))
+        let count = input.timestamps.count
+        let latest = input.timestamps.last
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 AttendanceHeading(title: "今日", accent: "打卡", detail: attendanceDate(today, template: "MMMMdEEEE"),
@@ -25,8 +34,8 @@ struct TodayView: View {
                         Label("最近打卡", systemImage: "clock")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(AttendanceStyle.muted)
-                        if let last = entries.last {
-                            Text(WorkTime.time(last.time))
+                        if let latest {
+                            Text(WorkTime.time(WorkTime.date(latest)))
                                 .font(.attendanceNumber(.largeTitle, weight: .bold))
                                 .foregroundStyle(AttendanceStyle.tint)
                                 .contentTransition(.numericText())
@@ -49,10 +58,10 @@ struct TodayView: View {
                         }
                         .padding(.top, 4)
                     }
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: entries.last?.id)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: latest)
                 }
-                dayOverview(day, count: entries.count)
-                todayTimeline(entries)
+                dayOverview(day, count: count)
+                todayTimeline(count: count, sections: timelineInput?.day == day ? timeline?.sections : nil)
             }
             .attendancePage()
         }
@@ -60,6 +69,15 @@ struct TodayView: View {
         .navigationTitle("今天")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: day) { await loadYear(String(day.prefix(4))) }
+        .task(id: input) {
+            guard timelineInput != input else { return }
+            let prepared = await Task.detached(priority: .userInitiated) {
+                DayDetailRows(timestamps: input.timestamps)
+            }.value
+            guard !Task.isCancelled else { return }
+            timeline = prepared
+            timelineInput = input
+        }
     }
 
     private func dayOverview(_ day: String, count: Int) -> some View {
@@ -133,7 +151,7 @@ struct TodayView: View {
         .disabled(working || !loaded)
     }
 
-    private func todayTimeline(_ entries: [PunchRow]) -> some View {
+    private func todayTimeline(count: Int, sections: [DayDetailRows.Section]?) -> some View {
         AttendanceCard {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
@@ -142,8 +160,8 @@ struct TodayView: View {
                         .foregroundStyle(AttendanceStyle.ink)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    if !entries.isEmpty {
-                        Text("\(entries.count) 次")
+                    if count > 0 {
+                        Text("\(count) 次")
                             .font(.attendanceNumber(.footnote, weight: .semibold))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -151,14 +169,19 @@ struct TodayView: View {
                             .foregroundStyle(AttendanceStyle.tint)
                     }
                 }
-                if entries.isEmpty {
+                if count == 0 {
                     Text("打卡或补录后，记录会显示在这里。")
                         .font(.subheadline)
                         .foregroundStyle(AttendanceStyle.muted)
                         .padding(.vertical, 8)
                 } else {
-                    ForEach(PunchPeriod.groups(in: entries).reversed()) { group in
-                        timelineGroup(group)
+                    if let sections {
+                        ForEach(sections.reversed()) { section in
+                            timelineGroup(section)
+                        }
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
                     }
                     Button("管理今日记录", systemImage: "chevron.right", action: details)
                         .font(.subheadline.weight(.semibold))
@@ -168,7 +191,7 @@ struct TodayView: View {
         }
     }
 
-    private func timelineGroup(_ group: PunchPeriod.Group) -> some View {
+    private func timelineGroup(_ group: DayDetailRows.Section) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(group.id.rawValue)
@@ -176,20 +199,21 @@ struct TodayView: View {
                     .foregroundStyle(AttendanceStyle.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text("\(group.rows.count) 次")
+                Text("\(group.punchCount) 次")
                     .font(.attendanceNumber(.subheadline, weight: .medium))
                     .foregroundStyle(AttendanceStyle.muted)
             }
             .padding(.horizontal, 4)
 
-            ForEach(group.rows.reversed()) { entry in
-                let time = WorkTime.detailTime(entry.time)
-                PunchClockText(time: time)
-                    .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .background(AttendanceStyle.soft.opacity(0.52), in: RoundedRectangle(cornerRadius: 14))
-                    .accessibilityLabel("\(group.id.rawValue) \(time)")
-                    .accessibilityIdentifier("today-punch-time")
+            ForEach(group.rows.reversed()) { row in
+                ForEach(0..<row.count, id: \.self) { _ in
+                    PunchClockText(time: row.label)
+                        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .background(AttendanceStyle.soft.opacity(0.52), in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityLabel("\(group.id.rawValue) \(row.label)")
+                        .accessibilityIdentifier("today-punch-time")
+                }
             }
         }
     }
@@ -500,6 +524,7 @@ struct DayDetail: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var pendingDelete: DayDetailRows.Row?
     @State private var rows: DayDetailRows?
+    @State private var rowsInput: [Int64]?
     @State private var editing = false
 
     private enum ScrollTarget: Hashable {
@@ -590,12 +615,14 @@ struct DayDetail: View {
         }
         .task(id: timestamps) {
             let input = timestamps
+            guard rowsInput != input else { return }
             let updated = await Task.detached(priority: .userInitiated) {
                 DayDetailRows(timestamps: input)
             }.value
             guard !Task.isCancelled else { return }
             withAnimation(rows == nil || reduceMotion ? nil : .smooth(duration: 0.23)) {
                 rows = updated
+                rowsInput = input
             }
         }
         .presentationDetents([textSize.isAccessibilitySize ? .large : .fraction(0.618)])

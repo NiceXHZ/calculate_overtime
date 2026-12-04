@@ -292,6 +292,8 @@ struct AttendanceLog: Equatable, Sendable {
 }
 
 struct AttendanceStore: Sendable {
+    typealias Mutation = (changed: Bool, log: AttendanceLog)
+
     let directory: URL
 
     private var file: URL { directory.appendingPathComponent("attendance.json") }
@@ -301,21 +303,30 @@ struct AttendanceStore: Sendable {
     }
 
     func clockIn(at now: Date = .now) throws -> Bool {
-        try update { try Self.insertClockIn(at: now, in: &$0) }.changed
+        try recordClockIn(at: now).changed
     }
 
-    func add(_ date: Date) throws {
+    func recordClockIn(at now: Date) throws -> Mutation {
+        try update { try Self.insertClockIn(at: now, in: &$0) }
+    }
+
+    @discardableResult
+    func add(_ date: Date) throws -> Mutation {
         guard date <= .now else { throw AttendanceError.invalidChange }
-        _ = try update { log in try log.insert(date); return true }
+        return try update { log in
+            try log.insert(date)
+            return true
+        }
     }
 
-    func remove(_ date: Date) throws -> (changed: Bool, log: AttendanceLog) {
+    func remove(_ date: Date) throws -> Mutation {
         try update { $0.remove(date) }
     }
 
-    func merge(_ data: Data) throws {
+    @discardableResult
+    func merge(_ data: Data) throws -> Mutation {
         let incoming = try AttendanceLog(data: data)
-        _ = try update { log in
+        return try update { log in
             let combined = log.merging(incoming)
             guard combined != log else { return false }
             log = combined
@@ -366,7 +377,7 @@ struct AttendanceStore: Sendable {
         return true
     }
 
-    private func update(_ change: (inout AttendanceLog) throws -> Bool) throws -> (changed: Bool, log: AttendanceLog) {
+    private func update(_ change: (inout AttendanceLog) throws -> Bool) throws -> Mutation {
         try locked {
             var log = try read()
             let changed = try change(&log)
