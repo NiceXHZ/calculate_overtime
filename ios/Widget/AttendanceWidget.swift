@@ -46,6 +46,7 @@ private struct ClockProvider: TimelineProvider {
 
 private struct ClockWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var scheme
     let entry: ClockEntry
 
     var body: some View {
@@ -65,8 +66,28 @@ private struct ClockWidgetView: View {
             }
         }
         .containerBackground(for: .widget) {
-            Rectangle().fill(Color(red: 0.12, green: 0.30, blue: 0.24).gradient)
+            ZStack(alignment: .bottomTrailing) {
+                LinearGradient(colors: [widgetTop, widgetBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle()
+                    .strokeBorder(widgetAccent.opacity(0.12), lineWidth: 15)
+                    .frame(width: 103)
+                    .offset(x: 28, y: 32)
+                    .accessibilityHidden(true)
+            }
+            .clipped()
         }
+    }
+
+    private var widgetTop: Color {
+        scheme == .dark ? Color(red: 0.17, green: 0.31, blue: 0.21) : Color(red: 0.83, green: 0.91, blue: 0.84)
+    }
+
+    private var widgetBottom: Color {
+        scheme == .dark ? Color(red: 0.11, green: 0.20, blue: 0.15) : Color(red: 0.94, green: 0.97, blue: 0.93)
+    }
+
+    private var widgetAccent: Color {
+        scheme == .dark ? Color(red: 0.63, green: 0.87, blue: 0.73) : Color(red: 0.12, green: 0.35, blue: 0.25)
     }
 
     private var summary: some View {
@@ -87,7 +108,7 @@ private struct ClockWidgetView: View {
                     .font(.headline)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(widgetAccent)
         .widgetAccentable()
         .invalidatableContent()
     }
@@ -98,7 +119,7 @@ private struct ClockWidgetView: View {
                 .font(.callout.weight(.semibold))
         }
         .buttonStyle(.bordered)
-        .tint(.white)
+        .tint(widgetAccent)
         .disabled(!entry.canRecord)
         .accessibilityHint("记录当前北京时间")
     }

@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 import UniformTypeIdentifiers
 
 @main
@@ -122,15 +121,23 @@ private struct AttendanceHome: View {
         Form {
             Section("计算") {
                 DatePicker("工作日下班时间", selection: cutoffBinding, displayedComponents: .hourAndMinute)
-                LabeledContent("打卡时区", value: "北京时间")
+                LabeledContent {
+                    Text("北京时间").foregroundStyle(AttendanceStyle.muted)
+                } label: {
+                    Label("打卡时区", systemImage: "globe.asia.australia")
+                }
             }
             Section("体验") {
-                Picker("外观", selection: $appearance) {
+                Picker(selection: $appearance) {
                     Text("跟随系统").tag("system")
                     Text("浅色").tag("light")
                     Text("深色").tag("dark")
+                } label: {
+                    Label("外观", systemImage: "circle.lefthalf.filled")
                 }
-                Toggle("App 内触感反馈", isOn: $haptics)
+                Toggle(isOn: $haptics) {
+                    Label("App 内触感反馈", systemImage: "waveform.path")
+                }
             }
             Section {
                 Button("导入 JSON 备份", systemImage: "square.and.arrow.down") { importing = true }
@@ -146,6 +153,8 @@ private struct AttendanceHome: View {
                 Text("导入会合并记录。网页、安卓版和旧打卡快捷指令的 JSON 都可通过「文件」导入。")
             }
         }
+        .scrollContentBackground(.hidden)
+        .background { AttendanceBackdrop() }
         .navigationTitle("设置")
     }
 
@@ -199,17 +208,4 @@ private enum TabPage: Hashable { case today, records, statistics, settings }
 private struct DaySelection: Identifiable {
     let key: String
     var id: String { key }
-}
-
-enum AttendanceStyle {
-    static let tint = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.57, green: 0.82, blue: 0.68, alpha: 1)
-            : UIColor(red: 0.15, green: 0.39, blue: 0.29, alpha: 1)
-    })
-
-    static let hero = LinearGradient(
-        colors: [Color(red: 0.11, green: 0.30, blue: 0.23), Color(red: 0.21, green: 0.43, blue: 0.32)],
-        startPoint: .topLeading, endPoint: .bottomTrailing
-    )
 }
