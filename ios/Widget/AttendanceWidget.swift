@@ -65,7 +65,7 @@ private struct ClockWidgetView: View {
             }
         }
         .containerBackground(for: .widget) {
-            Color(red: 0.12, green: 0.30, blue: 0.24).gradient
+            Rectangle().fill(Color(red: 0.12, green: 0.30, blue: 0.24).gradient)
         }
     }
 
