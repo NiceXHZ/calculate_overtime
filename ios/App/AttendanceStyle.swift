@@ -46,7 +46,7 @@ struct AttendanceBackdrop: View {
                                    startRadius: 0, endRadius: proxy.size.width * 0.85)
                     Circle()
                         .strokeBorder(AttendanceStyle.rim.opacity(0.24), lineWidth: 28)
-                        .frame(width: proxy.size.width * 1.35)
+                        .frame(width: proxy.size.width * 1.35, height: proxy.size.width * 1.35)
                         .offset(x: proxy.size.width * 0.46, y: -proxy.size.width * 0.42)
                 }
             }

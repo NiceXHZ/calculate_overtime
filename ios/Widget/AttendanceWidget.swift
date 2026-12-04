@@ -70,7 +70,7 @@ private struct ClockWidgetView: View {
                 LinearGradient(colors: [widgetTop, widgetBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
                 Circle()
                     .strokeBorder(widgetAccent.opacity(0.12), lineWidth: 15)
-                    .frame(width: 103)
+                    .frame(width: 103, height: 103)
                     .offset(x: 28, y: 32)
                     .accessibilityHidden(true)
             }

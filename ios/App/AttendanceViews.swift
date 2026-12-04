@@ -105,7 +105,7 @@ struct TodayView: View {
                         .foregroundStyle(AttendanceStyle.muted)
                         .padding(.vertical, 8)
                 } else {
-                    ForEach(Array(entries.suffix(3).reversed().enumerated()), id: \.offset) { item in
+                    ForEach(Array(entries.reversed().enumerated()), id: \.offset) { item in
                         if item.offset > 0 { Divider().overlay(AttendanceStyle.line) }
                         HStack(spacing: 11) {
                             AttendanceIcon(symbol: "clock")
@@ -115,7 +115,7 @@ struct TodayView: View {
                         }
                         .foregroundStyle(AttendanceStyle.ink)
                     }
-                    Button("查看今日全部记录", systemImage: "chevron.right", action: details)
+                    Button("管理今日记录", systemImage: "chevron.right", action: details)
                         .font(.subheadline.weight(.semibold))
                         .frame(minHeight: 44)
                 }
