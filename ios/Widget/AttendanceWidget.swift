@@ -186,9 +186,11 @@ private struct ClockWidgetView: View {
                             .fontWeight(.semibold)
                             .frame(minWidth: 36, alignment: .leading)
                         Spacer(minLength: 0)
-                        Text(day.count == 1 ? WorkTime.time(day.first) : "\(WorkTime.time(day.first))–\(WorkTime.time(day.last))")
-                            .monospacedDigit()
+                        Text(WorkTime.timeRange(from: day.first, through: day.last))
+                            .font(.attendanceNumber(.caption))
+                            .layoutPriority(1)
                         Text("\(day.count) 次")
+                            .font(.attendanceNumber(.caption))
                             .frame(minWidth: 32, alignment: .trailing)
                     }
                     .font(.caption)
@@ -203,8 +205,7 @@ private struct ClockWidgetView: View {
 
     private var lastTime: some View {
         Text(entry.summary?.latest.map { WorkTime.time($0, includesSeconds: true) } ?? "—")
-            .font(.system(.title2, design: .rounded, weight: .bold))
-            .monospacedDigit()
+            .font(.attendanceNumber(.title2, weight: .bold))
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .contentTransition(.numericText())
@@ -236,7 +237,7 @@ private struct ClockWidgetView: View {
 
     private func metric(_ label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.subheadline.monospacedDigit().weight(.semibold))
+            Text(value).font(.attendanceNumber(.subheadline, weight: .semibold))
             Text(label).font(.caption2)
         }
         .lineLimit(1)

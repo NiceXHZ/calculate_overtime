@@ -8,7 +8,11 @@ enum PunchPeriod: String, CaseIterable {
     case evening = "晚上"
 
     init(time: Date) {
-        switch WorkTime.calendar.component(.hour, from: time) {
+        self.init(hour: WorkTime.calendar.component(.hour, from: time))
+    }
+
+    init(hour: Int) {
+        switch hour {
         case ..<6: self = .overnight
         case ..<12: self = .morning
         case ..<14: self = .noon
@@ -23,9 +27,7 @@ enum PunchPeriod: String, CaseIterable {
 
         var timeRange: String {
             guard let first = rows.first, let last = rows.last else { return "" }
-            let start = WorkTime.time(first.time)
-            let end = WorkTime.time(last.time)
-            return start == end ? start : "\(start) – \(end)"
+            return WorkTime.timeRange(from: first.time, through: last.time, showsPeriod: false)
         }
     }
 

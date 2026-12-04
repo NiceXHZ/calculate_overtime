@@ -50,14 +50,35 @@ enum WorkTime {
         Date(timeIntervalSince1970: Double(milliseconds) / 1000)
     }
 
-    static func time(_ date: Date, includesSeconds: Bool = false) -> String {
+    static func time(_ date: Date, includesSeconds: Bool = false, showsPeriod: Bool = true) -> String {
         let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
-        if includesSeconds { return String(format: "%02d:%02d:%02d", parts.hour!, parts.minute!, parts.second!) }
-        return String(format: "%02d:%02d", parts.hour!, parts.minute!)
+        return clockTime(hour: parts.hour!, minute: parts.minute!,
+                         second: includesSeconds ? parts.second : nil, showsPeriod: showsPeriod)
+    }
+
+    static func timeOfDay(minutes: Int) -> String {
+        let minutes = min(max(minutes, 0), 1439)
+        return clockTime(hour: minutes / 60, minute: minutes % 60, second: nil, showsPeriod: true)
+    }
+
+    static func timeRange(from first: Date, through last: Date, showsPeriod: Bool = true) -> String {
+        let start = time(first, showsPeriod: showsPeriod)
+        let end = time(last, showsPeriod: showsPeriod)
+        if start == end { return start }
+        let endNeedsPeriod = showsPeriod && PunchPeriod(time: first) != PunchPeriod(time: last)
+        return start + " – " + time(last, showsPeriod: endNeedsPeriod)
+    }
+
+    private static func clockTime(hour: Int, minute: Int, second: Int?, showsPeriod: Bool) -> String {
+        let twelveHour = (hour + 11) % 12 + 1
+        let clock = String(format: "%d:%02d", twelveHour, minute)
+        let suffix = second.map { String(format: ":%02d", $0) } ?? ""
+        let prefix = showsPeriod ? PunchPeriod(hour: hour).rawValue + " " : ""
+        return prefix + clock + suffix
     }
 
     static func detailTime(_ date: Date) -> String {
-        let timeWithSeconds = time(date, includesSeconds: true)
+        let timeWithSeconds = time(date, includesSeconds: true, showsPeriod: false)
         let fraction = (milliseconds(date) % 1000 + 1000) % 1000
         return timeWithSeconds + String(format: ".%03lld", fraction)
     }

@@ -128,6 +128,7 @@ private struct AttendanceHome: View {
         Form {
             Section("计算") {
                 DatePicker("工作日下班时间", selection: cutoffBinding, displayedComponents: .hourAndMinute)
+                    .environment(\.locale, .attendanceClock)
                 LabeledContent {
                     Text("北京时间").foregroundStyle(AttendanceStyle.muted)
                 } label: {

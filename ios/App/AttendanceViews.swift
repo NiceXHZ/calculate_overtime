@@ -27,8 +27,7 @@ struct TodayView: View {
                             .foregroundStyle(AttendanceStyle.muted)
                         if let last = entries.last {
                             Text(WorkTime.time(last.time))
-                                .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                                .monospacedDigit()
+                                .font(.attendanceNumber(.largeTitle, weight: .bold))
                                 .foregroundStyle(AttendanceStyle.tint)
                                 .contentTransition(.numericText())
                         } else {
@@ -66,7 +65,7 @@ struct TodayView: View {
     private func dayOverview(_ day: String, count: Int) -> some View {
         let holiday = holidays[day]
         let off = holiday ?? [1, 7].contains(WorkTime.calendar.component(.weekday, from: today))
-        let cutoffTime = String(format: "%02d:%02d", cutoff / 60, cutoff % 60)
+        let cutoffTime = WorkTime.timeOfDay(minutes: cutoff)
         let seconds = log.overtime(on: day, cutoff: cutoff, holiday: holiday)
         let overtime = WorkTime.duration(seconds)
         let rule = off ? "按首末两次打卡计算" : "\(cutoffTime) 后计入加班"
@@ -101,7 +100,7 @@ struct TodayView: View {
     private func overviewMetric(_ name: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(name).font(.footnote).foregroundStyle(AttendanceStyle.muted)
-            Text(value).font(.title3.weight(.semibold)).monospacedDigit()
+            Text(value).font(.attendanceNumber(.title3, weight: .semibold))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -136,7 +135,7 @@ struct TodayView: View {
 
     private func todayTimeline(_ entries: [PunchRow]) -> some View {
         AttendanceCard {
-            VStack(alignment: .leading, spacing: 13) {
+            VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     Label("打卡明细", systemImage: "list.bullet")
                         .font(.headline)
@@ -145,7 +144,7 @@ struct TodayView: View {
                     Spacer()
                     if !entries.isEmpty {
                         Text("\(entries.count) 次")
-                            .font(.caption.weight(.semibold))
+                            .font(.attendanceNumber(.footnote, weight: .semibold))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(AttendanceStyle.soft, in: Capsule())
@@ -159,27 +158,7 @@ struct TodayView: View {
                         .padding(.vertical, 8)
                 } else {
                     ForEach(PunchPeriod.groups(in: entries).reversed()) { group in
-                        VStack(alignment: .leading, spacing: 7) {
-                            HStack {
-                                Text(group.id.rawValue).font(.footnote.weight(.semibold))
-                                Spacer()
-                                Text("\(group.rows.count) 次").font(.footnote.monospacedDigit())
-                            }
-                            .foregroundStyle(AttendanceStyle.muted)
-                            ForEach(group.rows.reversed()) { entry in
-                                if entry.id != group.rows.last?.id { Divider().overlay(AttendanceStyle.line) }
-                                let time = WorkTime.detailTime(entry.time)
-                                Text(time)
-                                    .font(.system(.body, design: .monospaced).weight(.semibold))
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                    .foregroundStyle(AttendanceStyle.ink)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.leading, 2)
-                                    .accessibilityLabel("\(group.id.rawValue) \(time)")
-                            }
-                        }
+                        timelineGroup(group)
                     }
                     Button("管理今日记录", systemImage: "chevron.right", action: details)
                         .font(.subheadline.weight(.semibold))
@@ -187,6 +166,48 @@ struct TodayView: View {
                 }
             }
         }
+    }
+
+    private func timelineGroup(_ group: PunchPeriod.Group) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(group.id.rawValue)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(AttendanceStyle.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text("\(group.rows.count) 次")
+                    .font(.attendanceNumber(.subheadline, weight: .medium))
+                    .foregroundStyle(AttendanceStyle.muted)
+            }
+            .padding(.horizontal, 4)
+
+            ForEach(group.rows.reversed()) { entry in
+                let time = WorkTime.detailTime(entry.time)
+                PunchClockText(time: time)
+                    .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .background(AttendanceStyle.soft.opacity(0.52), in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityLabel("\(group.id.rawValue) \(time)")
+                    .accessibilityIdentifier("today-punch-time")
+            }
+        }
+    }
+}
+
+private struct PunchClockText: View {
+    let time: String
+
+    var body: some View {
+        let clock = Text(time.dropLast(4))
+        let milliseconds = Text(time.suffix(4))
+            .font(.attendanceNumber(.footnote, weight: .medium))
+            .foregroundColor(AttendanceStyle.muted)
+        Text("\(clock)\(milliseconds)")
+            .font(.attendanceNumber(.title3, weight: .semibold))
+            .foregroundStyle(AttendanceStyle.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
     }
 }
 
@@ -263,8 +284,7 @@ struct RecordsView: View {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 10) {
                     Text(String(key.suffix(2)))
-                        .font(.system(.title3, design: .rounded, weight: .bold))
-                        .monospacedDigit()
+                        .font(.attendanceNumber(.title3, weight: .bold))
                         .foregroundStyle(AttendanceStyle.tint)
                         .padding(8)
                         .background(AttendanceStyle.soft, in: RoundedRectangle(cornerRadius: 11))
@@ -274,7 +294,7 @@ struct RecordsView: View {
                         .foregroundStyle(AttendanceStyle.ink)
                     Spacer(minLength: 2)
                     Text("共 \(entries.count) 次")
-                        .font(.caption.monospacedDigit().weight(.medium))
+                        .font(.attendanceNumber(.caption, weight: .medium))
                         .foregroundStyle(AttendanceStyle.muted)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
@@ -301,9 +321,9 @@ struct RecordsView: View {
                             HStack {
                                 Text(group.id.rawValue)
                                 Spacer(minLength: 0)
-                                Text("\(group.rows.count) 次").monospacedDigit()
+                                Text("\(group.rows.count) 次").font(.attendanceNumber(.footnote))
                             }
-                            Text(group.timeRange).monospacedDigit()
+                            Text(group.timeRange).font(.attendanceNumber(.footnote))
                         }
                     }
                 }
@@ -314,10 +334,10 @@ struct RecordsView: View {
                             Text(group.id.rawValue)
                                 .fontWeight(.semibold)
                             Text(group.timeRange)
-                                .monospacedDigit()
+                                .font(.attendanceNumber(.footnote))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text("\(group.rows.count) 次")
-                                .monospacedDigit()
+                                .font(.attendanceNumber(.footnote))
                                 .gridColumnAlignment(.trailing)
                         }
                     }
@@ -472,8 +492,7 @@ struct DayDetail: View {
                 .font(.subheadline)
                 .foregroundStyle(AttendanceStyle.muted)
             Text(value)
-                .font(.system(.title3, design: .rounded, weight: .semibold))
-                .monospacedDigit()
+                .font(.attendanceNumber(.title3, weight: .semibold))
                 .foregroundStyle(AttendanceStyle.ink)
         }
     }
@@ -484,7 +503,7 @@ struct DayDetail: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(AttendanceStyle.ink)
             Text("\(count) 次")
-                .font(.subheadline.monospacedDigit())
+                .font(.subheadline.font(.attendanceNumber(.footnote)))
                 .foregroundStyle(AttendanceStyle.muted)
             Spacer(minLength: 0)
         }
@@ -495,17 +514,12 @@ struct DayDetail: View {
     private func timeRow(_ row: TimeRow, period: PunchPeriod) -> some View {
         let time = WorkTime.detailTime(row.time)
         return HStack(spacing: 10) {
-            Text(time)
-                .font(.system(.title3, design: .monospaced, weight: .medium))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .foregroundStyle(AttendanceStyle.ink)
+            PunchClockText(time: time)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("\(period.rawValue) \(time)")
             if row.count > 1 {
                 Text("×\(row.count)")
-                    .font(.subheadline.monospacedDigit())
+                    .font(.subheadline.font(.attendanceNumber(.footnote)))
                     .foregroundStyle(AttendanceStyle.muted)
                     .accessibilityLabel("同一时间 \(row.count) 笔")
             }
@@ -553,7 +567,7 @@ struct DayDetail: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(AttendanceStyle.danger)
             Text("\(row.period.rawValue) · \(time)")
-                .font(.body.monospacedDigit())
+                .font(.body.font(.attendanceNumber(.footnote)))
                 .foregroundStyle(AttendanceStyle.ink)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { confirmationActions(for: row) }
@@ -699,6 +713,8 @@ struct EntryEditor: View {
                     DatePicker("打卡时间", selection: $date, in: ...Date.now, displayedComponents: .hourAndMinute)
                 }
             }
+            .font(.attendanceNumber(.title3))
+            .environment(\.locale, .attendanceClock)
             .frame(minHeight: 62)
             .accessibilityIdentifier("entry-editor-time")
         }

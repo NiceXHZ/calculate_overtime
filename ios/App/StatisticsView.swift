@@ -257,7 +257,7 @@ struct MonthlyReportContent: View {
         let ink = level == 4 ? AttendanceStyle.heatDeepInk : level == 3 ? AttendanceStyle.heatDarkInk : AttendanceStyle.ink
         let spokenDate = day.isToday ? "今天，\(day.key)" : day.key
         return VStack(alignment: .leading, spacing: 3) {
-            Text("\(day.number)").font(.footnote.weight(.semibold)).monospacedDigit()
+            Text("\(day.number)").font(.attendanceNumber(.footnote, weight: .semibold))
             Text(day.overtimeSeconds > 0 ? "\(hours(Double(day.overtimeSeconds)))h" : day.punches > 0 ? "已记" : "—")
                 .font(.caption2.weight(day.overtimeSeconds > 0 ? .semibold : .regular))
         }
@@ -329,8 +329,7 @@ struct MonthlyReportContent: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 3) {
                 Text(WorkTime.duration(day.overtimeSeconds))
-                    .font(.system(.body, design: .rounded, weight: .bold))
-                    .monospacedDigit()
+                    .font(.attendanceNumber(.body, weight: .bold))
                     .foregroundStyle(AttendanceStyle.ink)
                 Text("加班")
                     .font(.caption2)
@@ -377,7 +376,7 @@ struct MonthlyReportContent: View {
                     let seconds = report.weekTotals[index]
                     VStack(alignment: .leading, spacing: 4) {
                         LabeledContent("第 \(index + 1) 周", value: WorkTime.duration(seconds))
-                            .font(.footnote.monospacedDigit())
+                            .font(.attendanceNumber(.footnote))
                             .foregroundStyle(AttendanceStyle.muted)
                         Capsule()
                             .fill(AttendanceStyle.soft)
@@ -424,8 +423,7 @@ struct MonthlyReportContent: View {
 
     private func metricNumber(_ value: String, highlighted: Bool) -> some View {
         Text(value)
-            .font(.system(.title, design: .rounded, weight: .bold))
-            .monospacedDigit()
+            .font(.attendanceNumber(.title, weight: .bold))
             .contentTransition(.numericText())
             .foregroundStyle(highlighted ? AttendanceStyle.tint : AttendanceStyle.ink)
     }
@@ -454,7 +452,7 @@ struct MonthlyReportContent: View {
                                     .frame(width: 21, height: 8)
                                     .accessibilityHidden(true)
                                 Text(intervals[index].0)
-                                    .font(.caption2.monospacedDigit())
+                                    .font(.attendanceNumber(.caption2))
                                     .accessibilityLabel(intervals[index].1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
