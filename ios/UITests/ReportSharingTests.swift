@@ -79,6 +79,8 @@ extension ReportSharingTests {
 
         let delete = app.buttons["punch-delete-button"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 10))
+        XCTAssertTrue(delete.isHittable, "The first punch must be reachable without scrolling")
+        XCTAssertLessThan(delete.frame.maxY, app.frame.maxY - 8)
         let snapshot = XCTAttachment(screenshot: app.screenshot())
         snapshot.name = "compact-day-detail"
         snapshot.lifetime = .keepAlways

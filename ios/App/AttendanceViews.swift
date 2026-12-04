@@ -294,8 +294,19 @@ struct DayDetail: View {
         NavigationStack {
             List {
                 Section("当日概览") {
-                    LabeledContent("打卡次数", value: "\(entries.count) 次").monospacedDigit()
-                    LabeledContent("累计加班", value: WorkTime.duration(overtime)).monospacedDigit()
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            Text("打卡 \(entries.count) 次")
+                            Spacer(minLength: 0)
+                            Text("加班 \(WorkTime.duration(overtime))")
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("打卡 \(entries.count) 次")
+                            Text("加班 \(WorkTime.duration(overtime))")
+                        }
+                    }
+                    .monospacedDigit()
+                    .frame(minHeight: 30)
                 }
                 if times.isEmpty {
                     Section("打卡明细") {
@@ -473,6 +484,8 @@ struct EntryEditor: View {
                 }
             }
         }
+        .environment(\.calendar, WorkTime.calendar)
+        .environment(\.timeZone, WorkTime.zone)
         .presentationDetents([.height(fieldsHeight + 56)])
         .presentationDragIndicator(.visible)
         .presentationContentInteraction(.scrolls)

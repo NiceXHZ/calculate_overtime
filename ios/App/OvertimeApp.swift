@@ -62,10 +62,6 @@ private struct AttendanceHome: View {
                 NavigationStack { settings }
             }
         }
-        .tint(AttendanceStyle.tint)
-        .environment(\.calendar, WorkTime.calendar)
-        .environment(\.timeZone, WorkTime.zone)
-        .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         .task(id: phase) {
             guard phase == .active else { return }
             await model.reload()
@@ -133,6 +129,10 @@ private struct AttendanceHome: View {
                       defaultFilename: exportName) { result in
             if case .failure(let error) = result { model.error = error.localizedDescription }
         }
+        .tint(AttendanceStyle.tint)
+        .environment(\.calendar, WorkTime.calendar)
+        .environment(\.timeZone, WorkTime.zone)
+        .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
     }
 
     private var settings: some View {
