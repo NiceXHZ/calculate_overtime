@@ -503,7 +503,7 @@ struct DayDetail: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(AttendanceStyle.ink)
             Text("\(count) 次")
-                .font(.subheadline.font(.attendanceNumber(.footnote)))
+                .font(.attendanceNumber(.subheadline))
                 .foregroundStyle(AttendanceStyle.muted)
             Spacer(minLength: 0)
         }
@@ -519,7 +519,7 @@ struct DayDetail: View {
                 .accessibilityLabel("\(period.rawValue) \(time)")
             if row.count > 1 {
                 Text("×\(row.count)")
-                    .font(.subheadline.font(.attendanceNumber(.footnote)))
+                    .font(.attendanceNumber(.subheadline))
                     .foregroundStyle(AttendanceStyle.muted)
                     .accessibilityLabel("同一时间 \(row.count) 笔")
             }
@@ -567,7 +567,7 @@ struct DayDetail: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(AttendanceStyle.danger)
             Text("\(row.period.rawValue) · \(time)")
-                .font(.body.font(.attendanceNumber(.footnote)))
+                .font(.attendanceNumber(.body))
                 .foregroundStyle(AttendanceStyle.ink)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { confirmationActions(for: row) }
