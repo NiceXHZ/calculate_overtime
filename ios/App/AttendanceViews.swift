@@ -325,18 +325,20 @@ struct StatisticsView: View {
                 monthChooser
                 summary(total: total, recordedDays: recorded.count, overtimeDays: overtimeDays, punches: punches)
                     .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: month)
-                AttendanceCard {
+                AttendanceCard(horizontalPadding: 5) {
                     VStack(alignment: .leading, spacing: 13) {
                         Label("月历热力图", systemImage: "calendar")
                             .font(.headline)
                             .foregroundStyle(AttendanceStyle.ink)
                             .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, 11)
                         calendarGrid
-                        heatLegend
+                        heatLegend.padding(.horizontal, 11)
                         if !holidays.keys.contains(where: { $0.hasPrefix(year + "-") }) {
                             Text("暂无该年节假日数据，暂按星期计算。")
                                 .font(.footnote)
                                 .foregroundStyle(AttendanceStyle.muted)
+                                .padding(.horizontal, 11)
                         }
                     }
                 }

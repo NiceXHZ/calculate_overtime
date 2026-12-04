@@ -44,6 +44,10 @@ struct AttendanceBackdrop: View {
                                    startRadius: 8, endRadius: proxy.size.width)
                     RadialGradient(colors: [Color.indigo.opacity(0.09), .clear], center: .leading,
                                    startRadius: 0, endRadius: proxy.size.width * 0.85)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if !reduceTransparency {
                     Circle()
                         .strokeBorder(AttendanceStyle.rim.opacity(0.24), lineWidth: 28)
                         .frame(width: proxy.size.width * 1.35, height: proxy.size.width * 1.35)
@@ -58,32 +62,36 @@ struct AttendanceBackdrop: View {
 }
 
 struct AttendanceCard<Content: View>: View {
-    var highlighted = false
+    let highlighted: Bool
+    let horizontalPadding: CGFloat
     let content: Content
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    init(highlighted: Bool = false, @ViewBuilder content: () -> Content) {
+    init(highlighted: Bool = false, horizontalPadding: CGFloat = 16, @ViewBuilder content: () -> Content) {
         self.highlighted = highlighted
+        self.horizontalPadding = horizontalPadding
         self.content = content()
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 25, style: .continuous)
         content
-            .padding(16)
+            .padding(.vertical, 16)
+            .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 ZStack {
                     if highlighted {
                         shape.fill(LinearGradient(colors: [AttendanceStyle.heroTop, AttendanceStyle.heroBottom],
                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
-                        if !reduceTransparency {
-                            AttendanceRings()
-                                .frame(width: 180, height: 180)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                                .offset(x: 46, y: 58)
-                                .clipShape(shape)
-                        }
+                            .overlay(alignment: .bottomTrailing) {
+                                if !reduceTransparency {
+                                    AttendanceRings()
+                                        .frame(width: 180, height: 180)
+                                        .offset(x: 46, y: 58)
+                                }
+                            }
+                            .clipShape(shape)
                     } else {
                         shape.fill(AttendanceStyle.surface.opacity(reduceTransparency ? 1 : 0.73))
                         if !reduceTransparency { shape.fill(.ultraThinMaterial).opacity(0.28) }
