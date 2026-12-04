@@ -1,11 +1,20 @@
 import XCTest
 
+private func tab(_ index: Int, label: String, in app: XCUIApplication) -> XCUIElement {
+    let bar = app.tabBars.firstMatch
+    XCTAssertTrue(bar.waitForExistence(timeout: 15))
+    let labeled = bar.descendants(matching: .any)[label].firstMatch
+    if labeled.waitForExistence(timeout: 5) { return labeled }
+    print("Tab bar hierarchy:\n\(bar.debugDescription)")
+    return bar.buttons.element(boundBy: index)
+}
+
 final class ReportSharingTests: XCTestCase {
     @MainActor
     func testMonthlyReportOpensImagePreviewWithSaveAndShareActions() {
         let app = XCUIApplication()
         app.launch()
-        let statisticsTab = app.tabBars.buttons["统计"].firstMatch
+        let statisticsTab = tab(2, label: "统计", in: app)
         XCTAssertTrue(statisticsTab.waitForExistence(timeout: 15))
         statisticsTab.tap()
 
@@ -40,7 +49,7 @@ extension ReportSharingTests {
     func testRecordTabOpensCompactPunchEditor() {
         let app = XCUIApplication()
         app.launch()
-        let recordsTab = app.tabBars.buttons["记录"].firstMatch
+        let recordsTab = tab(1, label: "记录", in: app)
         XCTAssertTrue(recordsTab.waitForExistence(timeout: 15))
         recordsTab.tap()
 
@@ -84,7 +93,7 @@ extension ReportSharingTests {
         record.tap()
         XCTAssertTrue(app.buttons["管理今日记录"].firstMatch.waitForExistence(timeout: 10))
 
-        let recordsTab = app.tabBars.buttons["记录"].firstMatch
+        let recordsTab = tab(1, label: "记录", in: app)
         XCTAssertTrue(recordsTab.waitForExistence(timeout: 10))
         recordsTab.tap()
         let day = app.buttons["day-record-row"].firstMatch
