@@ -214,7 +214,7 @@ private struct PunchClockText: View {
 struct RecordsView: View {
     let today: Date
     let history: AttendanceHistory
-    let backdropDay: String?
+    let backdrop: SheetPresenterBackdrop.Context?
     let details: (String) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
@@ -223,18 +223,8 @@ struct RecordsView: View {
 
     var body: some View {
         Group {
-            if let backdropDay {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("打卡明细")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(backdropDay)
-                        .font(.attendanceNumber(.title2, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(24)
-                .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-                .accessibilityHidden(true)
+            if let backdrop {
+                SheetPresenterBackdrop(context: backdrop)
             } else {
                 recordsList
             }

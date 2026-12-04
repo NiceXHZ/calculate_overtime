@@ -6,16 +6,17 @@ struct StatisticsView: View {
     let cutoff: Int
     let todayKey: String
     let loaded: Bool
+    let backdrop: SheetPresenterBackdrop.Context?
     let select: (String) -> Void
     let loadYear: (String) async -> Void
     let export: (String, [String]) -> Void
+    let share: (MonthlyReport, ColorScheme) -> Void
 
     @AppStorage("attendanceHaptics") private var haptics = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @State private var month = WorkTime.calendar.dateInterval(of: .month, for: .now)!.start
     @State private var updatedReport: ReportOutput?
-    @State private var previewReport: MonthlyReport?
 
     private var year: String { String(WorkTime.day(month).prefix(4)) }
     private var currentReport: MonthlyReport? {
@@ -25,41 +26,34 @@ struct StatisticsView: View {
 
     var body: some View {
         let input = ReportInput(month: month, todayKey: todayKey, log: log, cutoff: cutoff, holidays: holidays)
-        let exportableReport = loaded && updatedReport?.input == input ? currentReport : nil
-        ScrollView {
-            VStack(alignment: .leading, spacing: 15) {
-                AttendanceHeading(title: "加班", accent: "月报", detail: "按月查看打卡与加班分布", kicker: "MONTHLY REPORT")
-                monthChooser
-                if let report = currentReport {
-                    MonthlyReportContent(report: report, select: select)
-                        .transition(.opacity)
-                } else {
-                    ProgressView("计算月报")
-                        .frame(maxWidth: .infinity, minHeight: 150)
-                }
+        let exportableReport = backdrop == nil && loaded && updatedReport?.input == input ? currentReport : nil
+        ZStack {
+            if let backdrop {
+                SheetPresenterBackdrop(context: backdrop)
+            } else {
+                reportContent
             }
-            .attendancePage()
         }
         .navigationTitle("统计")
         .navigationBarTitleDisplayMode(.inline)
-        .background { AttendanceBackdrop() }
         .toolbar {
-            Menu {
-                Button("分享月报图片", systemImage: "photo") { previewReport = exportableReport }
+            if backdrop == nil {
+                Menu {
+                    Button("分享月报图片", systemImage: "photo") {
+                        if let exportableReport { share(exportableReport, scheme) }
+                    }
                     .disabled(exportableReport == nil)
                     .accessibilityIdentifier("share-monthly-report")
-                Button("导出当月 CSV", systemImage: "tablecells") {
-                    guard let report = exportableReport else { return }
-                    export(report.monthKey, report.csvRows)
+                    Button("导出当月 CSV", systemImage: "tablecells") {
+                        guard let report = exportableReport else { return }
+                        export(report.monthKey, report.csvRows)
+                    }
+                    .disabled(exportableReport?.csvRows.isEmpty != false)
+                } label: {
+                    Label("分享与导出", systemImage: "square.and.arrow.up")
                 }
-                .disabled(exportableReport?.csvRows.isEmpty != false)
-            } label: {
-                Label("分享与导出", systemImage: "square.and.arrow.up")
+                .accessibilityIdentifier("report-actions")
             }
-            .accessibilityIdentifier("report-actions")
-        }
-        .sheet(item: $previewReport) { report in
-            MonthlyReportShareView(report: report, scheme: scheme)
         }
         .task(id: year) { await loadYear(year) }
         .task(id: input) {
@@ -74,6 +68,24 @@ struct StatisticsView: View {
             }
         }
         .sensoryFeedback(trigger: month) { _, _ in haptics ? .selection : nil }
+    }
+
+    private var reportContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                AttendanceHeading(title: "加班", accent: "月报", detail: "按月查看打卡与加班分布", kicker: "MONTHLY REPORT")
+                monthChooser
+                if let report = currentReport {
+                    MonthlyReportContent(report: report, select: select)
+                        .transition(.opacity)
+                } else {
+                    ProgressView("计算月报")
+                        .frame(maxWidth: .infinity, minHeight: 150)
+                }
+            }
+            .attendancePage()
+        }
+        .background { AttendanceBackdrop() }
     }
 
     private struct ReportOutput {
