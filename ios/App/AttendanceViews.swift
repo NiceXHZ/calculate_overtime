@@ -283,6 +283,8 @@ struct DayDetail: View {
     let add: () -> Void
     let remove: (Date) -> Void
     @State private var deleting: Int64?
+    @ScaledMetric(relativeTo: .body) private var rowHeight = 47.0
+    @ScaledMetric(relativeTo: .footnote) private var sectionHeight = 30.0
 
     var body: some View {
         let times = Dictionary(grouping: entries, by: \.id.milliseconds)
@@ -297,8 +299,8 @@ struct DayDetail: View {
                 }
                 if times.isEmpty {
                     Section("打卡明细") {
-                        ContentUnavailableView("这天没有打卡", systemImage: "clock")
-                            .listRowBackground(Color.clear)
+                        Label("这天没有打卡", systemImage: "clock")
+                            .foregroundStyle(AttendanceStyle.muted)
                     }
                 }
                 ForEach(PunchPeriod.allCases, id: \.self) { period in
@@ -309,6 +311,9 @@ struct DayDetail: View {
                     }
                 }
             }
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(12)
+            .contentMargins(.top, 8, for: .scrollContent)
             .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: entries.map(\.id))
             .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: deleting)
             .scrollContentBackground(.hidden)
@@ -323,6 +328,19 @@ struct DayDetail: View {
                 }
             }
         }
+        .presentationDetents(detailDetents(rows: times.count, sections: byPeriod.count))
+        .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.scrolls)
+    }
+
+    private func detailDetents(rows: Int, sections: Int) -> Set<PresentationDetent> {
+        let visibleRows = max(rows, 1) + 2
+        let visibleSections = max(sections, 1) + 1
+        let confirmation = deleting == nil ? 0.0 : rowHeight + sectionHeight + 10
+        let contentHeight = 68 + CGFloat(visibleRows) * rowHeight
+            + CGFloat(visibleSections) * sectionHeight + confirmation
+        if contentHeight >= 590 { return [.large] }
+        return [.height(ceil(contentHeight))]
     }
 
     private func timeRow(_ row: TimeRow) -> some View {
@@ -408,30 +426,56 @@ struct EntryEditor: View {
     @State var date: Date
     let working: Bool
     let save: (Date) -> Void
+    @State private var fieldsHeight: CGFloat = 130
 
     var body: some View {
         NavigationStack {
-            Form {
-                DatePicker("打卡日期", selection: $date, in: ...Date.now, displayedComponents: .date)
-                DatePicker("打卡时间", selection: $date, in: ...Date.now, displayedComponents: .hourAndMinute)
+            ScrollView {
+                VStack(spacing: 0) {
+                    DatePicker("打卡日期", selection: $date, in: ...Date.now, displayedComponents: .date)
+                        .frame(minHeight: 46)
+                        .accessibilityIdentifier("entry-editor-date")
+                    Divider()
+                    DatePicker("打卡时间", selection: $date, in: ...Date.now, displayedComponents: .hourAndMinute)
+                        .frame(minHeight: 46)
+                        .accessibilityIdentifier("entry-editor-time")
+                }
+                .datePickerStyle(.compact)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .background(AttendanceStyle.surface, in: RoundedRectangle(cornerRadius: 18))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { height in
+                    if height > 0 { fieldsHeight = height }
+                }
             }
+            .scrollBounceBehavior(.basedOnSize)
             .disabled(working)
-            .scrollContentBackground(.hidden)
             .background { AttendanceBackdrop() }
             .navigationTitle("补录打卡")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(working) }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                        .accessibilityIdentifier("entry-editor-cancel")
+                        .disabled(working)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         if let minute = WorkTime.calendar.dateInterval(of: .minute, for: date)?.start {
                             save(minute)
                         }
                     }
+                    .accessibilityIdentifier("entry-editor-save")
                     .disabled(working)
                 }
             }
         }
+        .presentationDetents([.height(fieldsHeight + 56)])
+        .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.scrolls)
         .interactiveDismissDisabled(working)
     }
 }

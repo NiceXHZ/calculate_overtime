@@ -66,6 +66,7 @@ struct MonthlyReportShareView: View {
                 render()
             }
         }
+        .presentationDetents([.large])
         .interactiveDismissDisabled(saving)
     }
 

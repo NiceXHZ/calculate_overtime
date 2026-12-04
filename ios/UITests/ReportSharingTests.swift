@@ -32,6 +32,39 @@ final class ReportSharingTests: XCTestCase {
 
 extension ReportSharingTests {
     @MainActor
+    func testRecordTabOpensCompactPunchEditor() {
+        let app = XCUIApplication()
+        app.launch()
+        let recordsTab = app.tabBars.buttons["记录"].firstMatch
+        XCTAssertTrue(recordsTab.waitForExistence(timeout: 15))
+        recordsTab.tap()
+
+        let addPunch = app.buttons["补录"].firstMatch
+        XCTAssertTrue(addPunch.waitForExistence(timeout: 10))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: addPunch)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        addPunch.tap()
+
+        let cancel = app.buttons["entry-editor-cancel"]
+        let save = app.buttons["entry-editor-save"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        XCTAssertTrue(save.isHittable)
+        let date = app.descendants(matching: .any)["entry-editor-date"].firstMatch
+        let time = app.descendants(matching: .any)["entry-editor-time"].firstMatch
+        XCTAssertTrue(date.exists)
+        XCTAssertTrue(time.exists)
+        XCTAssertGreaterThan(cancel.frame.minY, app.frame.height * 0.55)
+        XCTAssertGreaterThan(time.frame.maxY, app.frame.height * 0.84)
+
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "compact-punch-editor"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        cancel.tap()
+        XCTAssertFalse(cancel.exists)
+    }
+
+    @MainActor
     func testRecordDeletionConfirmsBelowItsOwnRow() {
         let app = XCUIApplication()
         app.launch()
@@ -46,6 +79,10 @@ extension ReportSharingTests {
 
         let delete = app.buttons["punch-delete-button"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 10))
+        let snapshot = XCTAttachment(screenshot: app.screenshot())
+        snapshot.name = "compact-day-detail"
+        snapshot.lifetime = .keepAlways
+        add(snapshot)
         delete.tap()
         let confirm = app.buttons["confirm-inline-delete"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
