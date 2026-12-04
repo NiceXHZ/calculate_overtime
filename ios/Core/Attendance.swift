@@ -62,7 +62,7 @@ enum WorkTime {
     }
 }
 
-private enum JSONValue: Codable, Equatable {
+private enum JSONValue: Codable, Equatable, Sendable {
     case string(String), integer(Int64), number(Double), bool(Bool), array([Self]), object([String: Self]), null
 
     init(from decoder: Decoder) throws {
@@ -90,10 +90,26 @@ private enum JSONValue: Codable, Equatable {
     }
 }
 
-struct AttendanceLog: Equatable {
+struct PunchRow: Identifiable {
+    struct ID: Hashable {
+        let milliseconds: Int64
+        let occurrence: Int
+    }
+
+    let id: ID
+    var time: Date { WorkTime.date(id.milliseconds) }
+}
+
+struct WidgetClockFeedback: Codable, Equatable {
+    enum Kind: String, Codable { case recorded, duplicate, failed }
+    let kind: Kind
+    let time: Date
+}
+
+struct AttendanceLog: Equatable, Sendable {
     static let maxBytes = 8 * 1024 * 1024
 
-    private struct Day: Equatable {
+    private struct Day: Equatable, Sendable {
         var times: [Int64] = []
         var fields: [String: JSONValue] = [:]
     }
@@ -144,6 +160,17 @@ struct AttendanceLog: Equatable {
     var latest: Date? { days.values.compactMap { $0.times.last }.max().map(WorkTime.date) }
 
     func entries(on key: String) -> [Date] { (days[key]?.times ?? []).map(WorkTime.date) }
+
+    func rows(on key: String) -> [PunchRow] {
+        var counts: [Int64: Int] = [:]
+        return (days[key]?.times ?? []).map { milliseconds in
+            let occurrence = counts[milliseconds, default: 0]
+            counts[milliseconds] = occurrence + 1
+            return PunchRow(id: .init(milliseconds: milliseconds, occurrence: occurrence))
+        }
+    }
+
+    func entryCount(on key: String) -> Int { days[key]?.times.count ?? 0 }
 
     func encoded() throws -> Data {
         let encoder = JSONEncoder()
@@ -214,15 +241,7 @@ struct AttendanceStore: Sendable {
     }
 
     func clockIn(at now: Date = .now) throws -> Bool {
-        try update { log in
-            let nearbyDays = Set([-3.0, 0, 3].map { WorkTime.day(now.addingTimeInterval($0)) })
-            let milliseconds = WorkTime.milliseconds(now)
-            guard !nearbyDays.contains(where: { key in
-                log.entries(on: key).contains { abs(milliseconds - WorkTime.milliseconds($0)) < 3000 }
-            }) else { return false }
-            try log.insert(now)
-            return true
-        }
+        try update { try Self.insertClockIn(at: now, in: &$0) }.changed
     }
 
     func add(_ date: Date) throws {
@@ -230,7 +249,9 @@ struct AttendanceStore: Sendable {
         _ = try update { log in try log.insert(date); return true }
     }
 
-    func remove(_ date: Date) throws -> Bool { try update { $0.remove(date) } }
+    func remove(_ date: Date) throws -> (changed: Bool, log: AttendanceLog) {
+        try update { $0.remove(date) }
+    }
 
     func merge(_ data: Data) throws {
         let incoming = try AttendanceLog(data: data)
@@ -242,12 +263,47 @@ struct AttendanceStore: Sendable {
         }
     }
 
-    private func update(_ change: (inout AttendanceLog) throws -> Bool) throws -> Bool {
+    private var widgetFeedbackFile: URL { directory.appendingPathComponent("widget-feedback.json") }
+
+    func widgetFeedback() throws -> WidgetClockFeedback? {
+        try locked {
+            do { return try JSONDecoder().decode(WidgetClockFeedback.self, from: Data(contentsOf: widgetFeedbackFile)) }
+            catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
+        }
+    }
+
+    func recordFromWidget(at time: Date) throws {
+        try locked {
+            let kind: WidgetClockFeedback.Kind
+            do {
+                var log = try read()
+                let inserted = try Self.insertClockIn(at: time, in: &log)
+                if inserted { try log.encoded().write(to: file, options: .atomic) }
+                kind = inserted ? .recorded : .duplicate
+            } catch {
+                kind = .failed
+            }
+            let feedback = WidgetClockFeedback(kind: kind, time: time)
+            try JSONEncoder().encode(feedback).write(to: widgetFeedbackFile, options: .atomic)
+        }
+    }
+
+    private static func insertClockIn(at now: Date, in log: inout AttendanceLog) throws -> Bool {
+        let nearbyDays = Set([-3.0, 0, 3].map { WorkTime.day(now.addingTimeInterval($0)) })
+        let milliseconds = WorkTime.milliseconds(now)
+        guard !nearbyDays.contains(where: { key in
+            log.entries(on: key).contains { abs(milliseconds - WorkTime.milliseconds($0)) < 3000 }
+        }) else { return false }
+        try log.insert(now)
+        return true
+    }
+
+    private func update(_ change: (inout AttendanceLog) throws -> Bool) throws -> (changed: Bool, log: AttendanceLog) {
         try locked {
             var log = try read()
-            guard try change(&log) else { return false }
-            try log.encoded().write(to: file, options: .atomic)
-            return true
+            let changed = try change(&log)
+            if changed { try log.encoded().write(to: file, options: .atomic) }
+            return (changed, log)
         }
     }
 

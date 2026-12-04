@@ -55,6 +55,48 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(try store.clockIn(at: midnight.addingTimeInterval(-1)))
     }
 
+    func testDeletionSnapshotKeepsSurvivingRowIdentities() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AttendanceStore(directory: directory)
+        let key = "2026-12-03"
+        let backup = Data(#"{"2026-12-03":{"entries":["2026-12-03T09:00:00+08:00","2026-12-03T12:00:00+08:00","2026-12-03T12:00:00+08:00","2026-12-03T19:00:00+08:00"]}}"#.utf8)
+        try store.merge(backup)
+        let original = try store.load().rows(on: key)
+        let result = try store.remove(original[2].time)
+        XCTAssertTrue(result.changed)
+        XCTAssertEqual(result.log.rows(on: key).map(\.id), [original[0].id, original[1].id, original[3].id])
+        XCTAssertEqual(try store.load(), result.log)
+        let next = try store.remove(original[0].time)
+        XCTAssertTrue(next.changed)
+        XCTAssertEqual(next.log.rows(on: key).map(\.id), [original[1].id, original[3].id])
+    }
+
+    func testWidgetStoresExplicitSuccessAndDuplicateFeedback() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AttendanceStore(directory: directory)
+        let date = ISO8601DateFormatter().date(from: "2026-12-03T16:00:00Z")!
+        try store.recordFromWidget(at: date)
+        XCTAssertEqual(try store.widgetFeedback()?.kind, .recorded)
+        try store.recordFromWidget(at: date.addingTimeInterval(1))
+        XCTAssertEqual(try store.widgetFeedback()?.kind, .duplicate)
+        XCTAssertEqual(try store.load().entries(on: "2026-12-04"), [date])
+    }
+
+    func testWidgetStoresFailureWhenAttendanceCannotBeRead() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AttendanceStore(directory: directory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let corruptData = Data("not JSON".utf8)
+        let file = directory.appendingPathComponent("attendance.json")
+        try corruptData.write(to: file)
+        try store.recordFromWidget(at: .now)
+        XCTAssertEqual(try store.widgetFeedback()?.kind, .failed)
+        XCTAssertEqual(try Data(contentsOf: file), corruptData)
+    }
+
     func testHolidayOverrideAndWorkdayCutoff() throws {
         let raw = Data(#"{"2026-12-04":{"entries":["2026-12-04T09:00:00+08:00","2026-12-04T18:30:00+08:00"]}}"#.utf8)
         let log = try AttendanceLog(data: raw)

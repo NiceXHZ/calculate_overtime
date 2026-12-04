@@ -29,10 +29,11 @@ private struct AttendanceHome: View {
         TabView(selection: $tab) {
             Tab("今天", systemImage: "clock", value: TabPage.today) {
                 NavigationStack {
-                    TodayView(log: model.log, working: model.working, loaded: model.loaded,
+                    TodayView(log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
                               clockIn: { Task { await model.clockIn() } },
                               add: { openEditor(.now) },
-                              details: { selection = DaySelection(key: WorkTime.day(.now)) })
+                              details: { selection = DaySelection(key: WorkTime.day(.now)) },
+                              loadYear: { await model.loadHolidays(for: $0) })
                 }
             }
             Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
@@ -82,12 +83,15 @@ private struct AttendanceHome: View {
         .sensoryFeedback(trigger: model.feedbackID) { _, _ in haptics ? model.feedback : nil }
         .sensoryFeedback(trigger: tab) { _, _ in haptics ? .selection : nil }
         .sheet(item: $selection, onDismiss: presentPendingEditor) { day in
-            DayDetail(key: day.key, entries: model.log.entries(on: day.key), working: model.working,
+            DayDetail(key: day.key, entries: model.log.rows(on: day.key),
+                      overtime: model.log.overtime(on: day.key, cutoff: cutoff, holiday: model.holidays[day.key]),
+                      working: model.working,
                       add: {
                           editingDate = WorkTime.start(day.key) ?? .now
                           selection = nil
                       },
                       remove: { date in Task { await model.remove(date) } })
+                .task(id: day.key) { await model.loadHolidays(for: String(day.key.prefix(4))) }
         }
         .sheet(isPresented: $showingEditor, onDismiss: { editingDate = nil }) {
             EntryEditor(date: editingDate ?? .now, working: model.working) { date in

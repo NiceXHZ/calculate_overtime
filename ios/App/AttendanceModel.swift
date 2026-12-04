@@ -19,6 +19,11 @@ final class AttendanceModel {
     private var loadGeneration = 0
 
     func reload() async {
+        guard !working else { return }
+        await readSnapshot()
+    }
+
+    private func readSnapshot() async {
         loadGeneration += 1
         let generation = loadGeneration
         do {
@@ -55,13 +60,15 @@ final class AttendanceModel {
     }
 
     func remove(_ date: Date) async {
-        await change {
-            let removed = try SharedAttendance.store(requireGroup: false).remove(date)
-            if removed { SharedAttendance.refreshWidgets() }
-            return removed
-        } apply: { removed in
+        await change(refresh: false) {
+            let result = try SharedAttendance.store(requireGroup: false).remove(date)
+            if result.changed { SharedAttendance.refreshWidgets() }
+            return result
+        } apply: { result in
+            log = result.log
             undoTime = nil
-            report(removed ? "已移除打卡" : "记录已移除", feedback: removed ? .success : .warning)
+            report(result.changed ? "已删除打卡" : "这笔打卡已不存在",
+                   feedback: result.changed ? .success : .warning)
         }
     }
 
@@ -89,15 +96,17 @@ final class AttendanceModel {
     }
 
     private func change<Result: Sendable>(
+        refresh: Bool = true,
         _ operation: @escaping @Sendable () throws -> Result,
         apply: (Result) -> Void
     ) async {
         guard !working else { return }
         working = true
+        loadGeneration += 1
         defer { working = false }
         do {
             let result = try await Task.detached(operation: operation).value
-            await reload()
+            if refresh { await readSnapshot() }
             apply(result)
         } catch {
             self.error = error.localizedDescription

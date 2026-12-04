@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import OSLog
 import WidgetKit
 
 enum SharedAttendance {
@@ -32,25 +33,6 @@ enum SharedAttendance {
         return didClockIn
     }
 
-    private static var widgetPreferences: UserDefaults? {
-        groupIdentifier.flatMap { UserDefaults(suiteName: $0) }
-    }
-
-    static func widgetStatus(at time: Date) -> String? {
-        guard let status = widgetPreferences?.dictionary(forKey: "widgetClockStatus"),
-              let expiry = status["expiry"] as? Date, expiry > time else { return nil }
-        return status["message"] as? String
-    }
-
-    static func setWidgetStatus(_ message: String?) {
-        if let message {
-            widgetPreferences?.set(["message": message, "expiry": Date.now.addingTimeInterval(30)],
-                                   forKey: "widgetClockStatus")
-        } else {
-            widgetPreferences?.removeObject(forKey: "widgetClockStatus")
-        }
-    }
-
     static func refreshWidgets() {
         WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
     }
@@ -75,12 +57,12 @@ struct WidgetClockInIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         do {
-            let store = try SharedAttendance.store(requireGroup: true)
-            let didClockIn = try store.clockIn()
-            SharedAttendance.setWidgetStatus(didClockIn ? nil : "刚刚已经打卡")
+            try SharedAttendance.store(requireGroup: true).recordFromWidget(at: .now)
         } catch {
-            SharedAttendance.setWidgetStatus("保存失败，请重试")
+            Logger(subsystem: "com.nicexhz.overtime", category: "Widget")
+                .error("Could not persist widget result: \(error.localizedDescription, privacy: .private)")
         }
+        // WidgetKit refreshes this widget after the intent completes.
         SharedAttendance.refreshWidgets()
         return .result()
     }
