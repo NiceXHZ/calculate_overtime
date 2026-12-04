@@ -125,7 +125,7 @@ private struct ClockWidgetView: View {
     }
 
     private var smallBody: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("最近打卡").font(.caption.weight(.bold))
             lastTime
             status
@@ -257,8 +257,8 @@ private struct ClockWidgetView: View {
             }
             .font(.callout.weight(.bold))
             .foregroundStyle(buttonInk)
-            .padding(.horizontal, 12)
-            .frame(minWidth: family == .systemSmall ? 70 : 90, minHeight: 44)
+            .padding(.horizontal, 14)
+            .frame(minWidth: family == .systemSmall ? 70 : 96, minHeight: 46)
             .frame(maxWidth: family == .systemSmall ? .infinity : nil)
             .background(buttonFill, in: capsule)
             .overlay { capsule.strokeBorder(buttonRim).allowsHitTesting(false) }
