@@ -46,7 +46,7 @@ codesign --force --sign - --entitlements "$entitlements" --generate-entitlement-
 codesign --verify --deep --strict "$app"
 
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
-ipa="$output_dir/overtime-log-$version.ipa"
+ipa="$output_dir/overtime-tracker-$version.ipa"
 rm -f "$ipa"
 (cd "$work_dir" && ditto -c -k --keepParent Payload "$ipa")
 printf '%s\n' "$ipa"

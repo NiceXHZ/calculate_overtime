@@ -26,11 +26,11 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Build the AltStore package
-        run: ios/scripts/package-ipa.sh "$RUNNER_TEMP/overtime-log"
+        run: ios/scripts/package-ipa.sh "$RUNNER_TEMP/overtime-tracker"
       - uses: actions/upload-artifact@v6
         with:
-          name: overtime-log-ios
-          path: ${{ runner.temp }}/overtime-log/*.ipa
+          name: overtime-tracker-ios
+          path: ${{ runner.temp }}/overtime-tracker/*.ipa
           if-no-files-found: error
 
   report-preview:
