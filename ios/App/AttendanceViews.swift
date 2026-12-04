@@ -178,7 +178,7 @@ struct RecordsView: View {
     @State private var query = ""
 
     var body: some View {
-        let days = log.dates.reversed().filter { !log.entries(on: $0).isEmpty }
+        let days = log.dates.reversed().filter { log.entryCount(on: $0) > 0 }
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = days.filter { key in
             search.isEmpty || key.contains(search) || (WorkTime.start(key).map { attendanceDate($0, template: "yyyyMMMMdEEEE") } ?? "").contains(search)
@@ -278,9 +278,10 @@ struct DayDetail: View {
     let working: Bool
     let add: () -> Void
     let remove: (Date) -> Void
-    @State private var removing: PunchRow?
+    @State private var removing: Date?
 
     var body: some View {
+        let countsByTime = Dictionary(grouping: entries, by: \.id.milliseconds).mapValues(\.count)
         NavigationStack {
             List {
                 Section("当日概览") {
@@ -292,18 +293,23 @@ struct DayDetail: View {
                         ContentUnavailableView("这天没有打卡", systemImage: "clock")
                             .listRowBackground(Color.clear)
                     }
-                    ForEach(entries) { entry in
-                        let date = entry.time
-                        Label(WorkTime.time(date, includesSeconds: true), systemImage: "clock")
-                            .monospacedDigit()
-                            .swipeActions(allowsFullSwipe: false) {
-                                Button("删除", systemImage: "trash") { removing = entry }
-                                    .tint(.red)
-                                    .disabled(working)
-                            }
-                            .accessibilityAction(named: Text("删除这次打卡")) {
-                                if !working { removing = entry }
-                            }
+                    ForEach(countsByTime.keys.sorted(), id: \.self) { milliseconds in
+                        let date = WorkTime.date(milliseconds)
+                        let count = countsByTime[milliseconds, default: 1]
+                        LabeledContent {
+                            if count > 1 { Text("\(count) 笔").foregroundStyle(AttendanceStyle.muted) }
+                        } label: {
+                            Label(WorkTime.time(date, includesSeconds: true), systemImage: "clock")
+                                .monospacedDigit()
+                        }
+                        .swipeActions(allowsFullSwipe: false) {
+                            Button(count > 1 ? "删除一笔" : "删除", systemImage: "trash") { removing = date }
+                                .tint(.red)
+                                .disabled(working)
+                        }
+                        .accessibilityAction(named: Text("删除一笔打卡")) {
+                            if !working { removing = date }
+                        }
                     }
                 }
             }
@@ -322,9 +328,9 @@ struct DayDetail: View {
             .confirmationDialog("删除这次打卡？", isPresented: Binding(
                 get: { removing != nil },
                 set: { if !$0 { removing = nil } }
-            ), titleVisibility: .visible, presenting: removing) { entry in
-                Button("删除 \(WorkTime.time(entry.time, includesSeconds: true)) 的打卡", role: .destructive) {
-                    remove(entry.time)
+            ), titleVisibility: .visible, presenting: removing) { date in
+                Button("删除 \(WorkTime.time(date, includesSeconds: true)) 的一笔打卡", role: .destructive) {
+                    remove(date)
                 }
             }
         }
@@ -385,10 +391,10 @@ struct StatisticsView: View {
     }
 
     var body: some View {
-        let recorded = monthDays.filter { !log.entries(on: $0).isEmpty }
+        let recorded = monthDays.filter { log.entryCount(on: $0) > 0 }
         let total = recorded.reduce(0) { $0 + overtime($1) }
         let overtimeDays = recorded.filter { overtime($0) > 0 }.count
-        let punches = recorded.reduce(0) { $0 + log.entries(on: $1).count }
+        let punches = recorded.reduce(0) { $0 + log.entryCount(on: $1) }
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 AttendanceHeading(title: "加班", accent: "月报")
