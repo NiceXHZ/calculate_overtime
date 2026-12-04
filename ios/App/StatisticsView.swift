@@ -6,7 +6,6 @@ struct StatisticsView: View {
     let cutoff: Int
     let todayKey: String
     let loaded: Bool
-    let backdrop: SheetPresenterBackdrop.Context?
     let select: (String) -> Void
     let loadYear: (String) async -> Void
     let export: (String, [String]) -> Void
@@ -26,34 +25,26 @@ struct StatisticsView: View {
 
     var body: some View {
         let input = ReportInput(month: month, todayKey: todayKey, log: log, cutoff: cutoff, holidays: holidays)
-        let exportableReport = backdrop == nil && loaded && updatedReport?.input == input ? currentReport : nil
-        ZStack {
-            if let backdrop {
-                SheetPresenterBackdrop(context: backdrop)
-            } else {
-                reportContent
-            }
-        }
+        let exportableReport = loaded && updatedReport?.input == input ? currentReport : nil
+        reportContent
         .navigationTitle("统计")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if backdrop == nil {
-                Menu {
-                    Button("分享月报图片", systemImage: "photo") {
-                        if let exportableReport { share(exportableReport, scheme) }
-                    }
-                    .disabled(exportableReport == nil)
-                    .accessibilityIdentifier("share-monthly-report")
-                    Button("导出当月 CSV", systemImage: "tablecells") {
-                        guard let report = exportableReport else { return }
-                        export(report.monthKey, report.csvRows)
-                    }
-                    .disabled(exportableReport?.csvRows.isEmpty != false)
-                } label: {
-                    Label("分享与导出", systemImage: "square.and.arrow.up")
+            Menu {
+                Button("分享月报图片", systemImage: "photo") {
+                    if let exportableReport { share(exportableReport, scheme) }
                 }
-                .accessibilityIdentifier("report-actions")
+                .disabled(exportableReport == nil)
+                .accessibilityIdentifier("share-monthly-report")
+                Button("导出当月 CSV", systemImage: "tablecells") {
+                    guard let report = exportableReport else { return }
+                    export(report.monthKey, report.csvRows)
+                }
+                .disabled(exportableReport?.csvRows.isEmpty != false)
+            } label: {
+                Label("分享与导出", systemImage: "square.and.arrow.up")
             }
+            .accessibilityIdentifier("report-actions")
         }
         .task(id: year) { await loadYear(year) }
         .task(id: input) {

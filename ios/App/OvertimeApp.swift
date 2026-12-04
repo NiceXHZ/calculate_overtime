@@ -20,7 +20,6 @@ private struct AttendanceHome: View {
     @AppStorage("attendanceHaptics") private var haptics = true
     @AppStorage("attendanceAppearance") private var appearance = "system"
     @State private var tab = TabPage.initial
-    @State private var pendingSheet: AttendanceSheet?
     @State private var presentedSheet: AttendanceSheet?
     @State private var importing = false
     @State private var exporting = false
@@ -31,13 +30,6 @@ private struct AttendanceHome: View {
     var body: some View {
         let day = WorkTime.day(today)
         tabs(day: day)
-        .task(id: pendingSheet?.id) {
-            guard let next = pendingSheet else { return }
-            // Mount the lightweight background before presenting the native sheet.
-            await Task.yield()
-            guard !Task.isCancelled, pendingSheet?.id == next.id, presentedSheet == nil else { return }
-            presentedSheet = next
-        }
         .task(id: phase) {
             guard phase == .active else { return }
             await model.reload()
@@ -69,11 +61,11 @@ private struct AttendanceHome: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.notice)
         .sensoryFeedback(trigger: model.feedbackID) { _, _ in haptics ? model.feedback : nil }
         .sensoryFeedback(trigger: tab) { _, _ in haptics ? .selection : nil }
-        .sheet(item: $presentedSheet, onDismiss: { pendingSheet = nil }) { sheet in
+        .sheet(item: $presentedSheet) { sheet in
             sheetContent(sheet)
                 .modifier(AttendanceErrorAlert(error: $model.error))
         }
-        .modifier(AttendanceErrorAlert(error: $model.error, active: pendingSheet == nil))
+        .modifier(AttendanceErrorAlert(error: $model.error, active: presentedSheet == nil))
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             switch result {
             case .success(let url): Task { await model.importBackup(url) }
@@ -94,36 +86,25 @@ private struct AttendanceHome: View {
         TabView(selection: $tab) {
             Tab("今天", systemImage: "clock", value: TabPage.today) {
                 NavigationStack {
-                    if let sheet = backdrop(for: .today) {
-                        SheetPresenterBackdrop(context: sheet)
-                            .navigationTitle("今天")
-                            .navigationBarTitleDisplayMode(.inline)
-                    } else {
-                        TodayView(today: today, log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
-                                  clockIn: { Task { await model.clockIn() } },
-                                  add: { openSheet(.editor(.now)) },
-                                  details: { openSheet(.day(day)) },
-                                  loadYear: { await model.loadHolidays(for: $0) })
-                    }
+                    TodayView(today: today, log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
+                              clockIn: { Task { await model.clockIn() } },
+                              add: { openSheet(.editor(.now)) },
+                              details: { openSheet(.day(day)) },
+                              loadYear: { await model.loadHolidays(for: $0) })
                 }
             }
             Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
                 NavigationStack {
-                    let sheet = backdrop(for: .records)
-                    RecordsView(today: today, history: model.history, backdrop: sheet,
-                                details: { openSheet(.day($0)) })
+                    RecordsView(today: today, history: model.history, details: { openSheet(.day($0)) })
                         .toolbar {
-                            if sheet == nil {
-                                Button("补录", systemImage: "plus") { openSheet(.editor(.now)) }
-                                    .disabled(!model.loaded || model.working)
-                            }
+                            Button("补录", systemImage: "plus") { openSheet(.editor(.now)) }
+                                .disabled(!model.loaded || model.working)
                         }
                 }
             }
             Tab("统计", systemImage: "chart.bar", value: TabPage.statistics) {
                 NavigationStack {
                     StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff, todayKey: day, loaded: model.loaded,
-                                   backdrop: backdrop(for: .statistics),
                                    select: { openSheet(.day($0)) },
                                    loadYear: { await model.loadHolidays(for: $0) },
                                    export: exportCSV,
@@ -218,19 +199,15 @@ private struct AttendanceHome: View {
     }
 
     private func openSheet(_ sheet: AttendanceSheet) {
-        guard pendingSheet == nil else { return }
-        pendingSheet = sheet
-    }
-
-    private func backdrop(for page: TabPage) -> SheetPresenterBackdrop.Context? {
-        tab == page ? pendingSheet?.backdrop : nil
+        guard presentedSheet == nil else { return }
+        presentedSheet = sheet
     }
 
     @ViewBuilder
     private func sheetContent(_ sheet: AttendanceSheet) -> some View {
         switch sheet {
         case .day(let key):
-            DayDetail(key: key, entries: model.log.rows(on: key),
+            DayDetail(key: key, timestamps: model.log.timestamps(on: key),
                       overtime: model.log.overtime(on: key, cutoff: cutoff, holiday: model.holidays[key]),
                       working: model.working,
                       add: { await model.add($0) },
@@ -305,17 +282,6 @@ private enum AttendanceSheet: Identifiable {
         case .day(let key): "day-" + key
         case .editor: "editor"
         case .report(let report, _): "report-" + report.id
-        }
-    }
-
-    var backdrop: SheetPresenterBackdrop.Context {
-        switch self {
-        case .day(let key):
-            return .init(title: "打卡明细", detail: key)
-        case .editor:
-            return .init(title: "补录打卡")
-        case .report(let report, _):
-            return .init(title: "月报图片", detail: attendanceDate(report.month, template: "yyyyMMMM"))
         }
     }
 }

@@ -214,26 +214,12 @@ private struct PunchClockText: View {
 struct RecordsView: View {
     let today: Date
     let history: AttendanceHistory
-    let backdrop: SheetPresenterBackdrop.Context?
     let details: (String) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
     @State private var selectedMonth: String?
-    @State private var returnDay: String?
 
     var body: some View {
-        Group {
-            if let backdrop {
-                SheetPresenterBackdrop(context: backdrop)
-            } else {
-                recordsList
-            }
-        }
-        .navigationTitle("记录")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var recordsList: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let month = history.months.first { $0.id == selectedMonth } ?? history.defaultMonth(at: today)
         return ScrollViewReader { scroll in
@@ -264,15 +250,10 @@ struct RecordsView: View {
             .onChange(of: search) { _, _ in
                 scroll.scrollTo("records-top", anchor: .top)
             }
-            .task {
-                guard let day = returnDay else { return }
-                await Task.yield()
-                guard !Task.isCancelled else { return }
-                scroll.scrollTo(day)
-                returnDay = nil
-            }
         }
         .background { AttendanceBackdrop() }
+        .navigationTitle("记录")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "搜索所有月份的日期或星期")
     }
 
@@ -425,10 +406,7 @@ struct RecordsView: View {
         let groups = summary.periods
         let date = summary.dateLabel
         let spokenGroups = groups.map { "\($0.id.rawValue) \($0.timeRange)，\($0.count) 次" }.joined(separator: "；")
-        return Button {
-            returnDay = key
-            details(key)
-        } label: {
+        return Button { details(key) } label: {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 10) {
                     Text(String(key.suffix(2)))
@@ -514,13 +492,14 @@ struct DayDetail: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let key: String
-    let entries: [PunchRow]
+    let timestamps: [Int64]
     let overtime: Int
     let working: Bool
     let add: (Date) async -> Bool
     let remove: (Date) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var pendingDelete: TimeRow?
+    @State private var pendingDelete: DayDetailRows.Row?
+    @State private var rows: DayDetailRows?
     @State private var editing = false
 
     private enum ScrollTarget: Hashable {
@@ -536,20 +515,17 @@ struct DayDetail: View {
     }
 
     var body: some View {
-        let times = Dictionary(grouping: entries, by: \.id.milliseconds)
-            .map { TimeRow(id: $0.key, count: $0.value.count) }
-            .sorted { $0.id < $1.id }
-        let byPeriod = Dictionary(grouping: times, by: \.period)
-        let sections = PunchPeriod.allCases.compactMap { period in
-            byPeriod[period].map { PeriodSection(id: period, rows: $0) }
-        }
         NavigationStack {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         overview
                             .padding(.bottom, 12)
-                        if sections.isEmpty {
+                        if rows == nil && !timestamps.isEmpty {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                        } else if (rows?.sections ?? []).isEmpty {
                             Label("这天没有打卡", systemImage: "clock")
                                 .font(.body)
                                 .foregroundStyle(AttendanceStyle.muted)
@@ -558,12 +534,12 @@ struct DayDetail: View {
                                 .background(AttendanceStyle.surface.opacity(0.72),
                                             in: RoundedRectangle(cornerRadius: 16))
                         } else {
-                            ForEach(sections) { section in
+                            ForEach(rows?.sections ?? []) { section in
                                 periodHeader(section.id, count: section.punchCount)
                                     .padding(.top, 12)
                                 ForEach(section.rows) { row in
                                     VStack(spacing: 8) {
-                                        timeRow(row, period: section.id)
+                                        timeRow(row)
                                         if pendingDelete?.id == row.id {
                                             confirmation(for: row)
                                                 .id(ScrollTarget.deleteConfirmation)
@@ -581,7 +557,6 @@ struct DayDetail: View {
                 }
                 .swipeActionsContainer()
                 .scrollBounceBehavior(.basedOnSize)
-                .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: entries.map(\.id))
                 .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: pendingDelete?.id)
                 .onChange(of: pendingDelete?.id) { _, _ in
                     guard let row = pendingDelete else { return }
@@ -589,7 +564,7 @@ struct DayDetail: View {
                         scroll.scrollTo(ScrollTarget.deleteConfirmation)
                     }
                     AccessibilityNotification.Announcement(
-                        "删除 \(row.period.rawValue) \(WorkTime.detailTime(row.time)) 的打卡？"
+                        "删除 \(row.period.rawValue) \(row.label) 的打卡？"
                     ).post()
                 }
             }
@@ -613,6 +588,16 @@ struct DayDetail: View {
                     .navigationBarBackButtonHidden()
             }
         }
+        .task(id: timestamps) {
+            let input = timestamps
+            let updated = await Task.detached(priority: .userInitiated) {
+                DayDetailRows(timestamps: input)
+            }.value
+            guard !Task.isCancelled else { return }
+            withAnimation(rows == nil || reduceMotion ? nil : .smooth(duration: 0.23)) {
+                rows = updated
+            }
+        }
         .presentationDetents([textSize.isAccessibilitySize ? .large : .fraction(0.618)])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(working)
@@ -620,15 +605,16 @@ struct DayDetail: View {
 
     private var overview: some View {
         let overtimeText = WorkTime.duration(overtime)
+        let punchCount = rows?.punchCount ?? timestamps.count
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 14) {
-                overviewMetric("打卡", value: "\(entries.count) 次")
+                overviewMetric("打卡", value: "\(punchCount) 次")
                 Divider().frame(height: 40)
                 overviewMetric("加班", value: overtimeText)
                 Spacer(minLength: 0)
             }
             VStack(alignment: .leading, spacing: 8) {
-                overviewMetric("打卡", value: "\(entries.count) 次")
+                overviewMetric("打卡", value: "\(punchCount) 次")
                 overviewMetric("加班", value: overtimeText)
             }
         }
@@ -669,12 +655,12 @@ struct DayDetail: View {
         .padding(.bottom, 8)
     }
 
-    private func timeRow(_ row: TimeRow, period: PunchPeriod) -> some View {
-        let time = WorkTime.detailTime(row.time)
+    private func timeRow(_ row: DayDetailRows.Row) -> some View {
+        let time = row.label
         return HStack(spacing: 10) {
             PunchClockText(time: time)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("\(period.rawValue) \(time)")
+                .accessibilityLabel("\(row.period.rawValue) \(time)")
             if row.count > 1 {
                 Text("×\(row.count)")
                     .font(.attendanceNumber(.subheadline))
@@ -691,7 +677,7 @@ struct DayDetail: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("删除 \(period.rawValue) \(time) 的打卡")
+            .accessibilityLabel("删除 \(row.period.rawValue) \(time) 的打卡")
             .accessibilityIdentifier("punch-delete-button")
             .disabled(working)
         }
@@ -718,8 +704,8 @@ struct DayDetail: View {
         }
     }
 
-    private func confirmation(for row: TimeRow) -> some View {
-        let time = WorkTime.detailTime(row.time)
+    private func confirmation(for row: DayDetailRows.Row) -> some View {
+        let time = row.label
         return VStack(alignment: .leading, spacing: 6) {
             Label("删除这笔打卡？", systemImage: "trash.circle.fill")
                 .font(.title3.weight(.semibold))
@@ -745,7 +731,7 @@ struct DayDetail: View {
     }
 
     @ViewBuilder
-    private func confirmationActions(for row: TimeRow) -> some View {
+    private func confirmationActions(for row: DayDetailRows.Row) -> some View {
         Button { pendingDelete = nil } label: {
             Text("取消")
                 .font(.body.weight(.medium))
@@ -772,19 +758,6 @@ struct DayDetail: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("confirm-inline-delete")
-    }
-
-    private struct PeriodSection: Identifiable {
-        let id: PunchPeriod
-        let rows: [TimeRow]
-        var punchCount: Int { rows.reduce(0) { $0 + $1.count } }
-    }
-
-    private struct TimeRow: Identifiable {
-        let id: Int64
-        let count: Int
-        var time: Date { WorkTime.date(id) }
-        var period: PunchPeriod { PunchPeriod(time: time) }
     }
 }
 

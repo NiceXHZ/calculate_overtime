@@ -247,6 +247,12 @@ final class StoreTests: XCTestCase {
         let data = try JSONEncoder().encode(["2026-12-04": ["entries": Array(times.reversed())]])
         let log = try AttendanceLog(data: data)
         let key = "2026-12-04"
+        let details = DayDetailRows(timestamps: log.timestamps(on: key))
+        XCTAssertEqual(details.sections.map(\.id), [.overnight, .morning, .afternoon])
+        XCTAssertEqual(details.sections.map(\.punchCount), [2, 1, 250])
+        XCTAssertEqual(details.sections.first?.rows.map(\.id), [start])
+        XCTAssertEqual(details.sections.first?.rows.first?.label, "12:00:00.000")
+        XCTAssertEqual(details.sections.last?.rows.last?.id, afternoon + 249_000)
         let summary = try XCTUnwrap(AttendanceHistory(log: log).summaries[key])
         XCTAssertEqual(summary.count, 253)
         XCTAssertEqual(summary.periods.map(\.id), [.overnight, .morning, .afternoon])
@@ -258,6 +264,9 @@ final class StoreTests: XCTestCase {
         let after = try XCTUnwrap(AttendanceHistory(log: updated).summaries[key])
         XCTAssertEqual(after.count, 252)
         XCTAssertEqual(after.periods.first?.count, 1)
+        let updatedDetails = DayDetailRows(timestamps: updated.timestamps(on: key))
+        XCTAssertEqual(updatedDetails.sections.first?.rows.map(\.id), [start])
+        XCTAssertEqual(updatedDetails.sections.first?.rows.first?.count, 1)
     }
 
     func testMonthlyReportUsesOneSetOfTotalsForCalendarWeeksAndCSV() throws {

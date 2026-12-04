@@ -71,31 +71,6 @@ struct AttendanceBackdrop: View {
     }
 }
 
-struct SheetPresenterBackdrop: View {
-    struct Context {
-        let title: String
-        var detail: String? = nil
-    }
-
-    let context: Context
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(context.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-            if let detail = context.detail {
-                Text(detail)
-                    .font(.attendanceNumber(.title2, weight: .semibold))
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(24)
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-        .accessibilityHidden(true)
-    }
-}
-
 /// 弹层内的半透明装饰层。保留主页面的大圆环、渐变和实时渲染，
 /// 同时让系统 sheet 的 Liquid Glass 材质透出来。
 struct SheetBackdrop: View {

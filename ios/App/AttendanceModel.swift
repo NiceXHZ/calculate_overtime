@@ -148,7 +148,8 @@ final class AttendanceModel {
     }
 
     private func replaceHolidayOverrides(_ overrides: [String: Bool], for year: String) {
-        holidays = holidays.filter { !$0.key.hasPrefix(year + "-") }.merging(overrides) { _, updated in updated }
+        let updated = holidays.filter { !$0.key.hasPrefix(year + "-") }.merging(overrides) { _, new in new }
+        if updated != holidays { holidays = updated }
     }
 
     @discardableResult
