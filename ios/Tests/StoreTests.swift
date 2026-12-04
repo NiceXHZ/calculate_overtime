@@ -217,6 +217,21 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(groups.map(\.timeRange), ["12:30", "9:00 – 11:30", "12:05", "3:20", "7:00"])
     }
 
+    func testHistoryBrowsesRecordedMonthsAndSearchesAcrossYears() throws {
+        let raw = #"{"2025-10-01":{"entries":["2025-10-01T09:00:00+08:00"]},"2026-04-10":{"entries":["2026-04-10T09:00:00+08:00"]},"2026-07-07":{"entries":[]},"2026-11-14":{"entries":["2026-11-14T09:00:00+08:00"]},"2026-11-19":{"entries":["2026-11-19T09:00:00+08:00"]}}"#
+        let history = AttendanceHistory(log: try AttendanceLog(data: Data(raw.utf8)))
+        let april = try XCTUnwrap(WorkTime.start("2026-04-15"))
+        let july = try XCTUnwrap(WorkTime.start("2026-07-15"))
+        XCTAssertEqual(history.months.map(\.id), ["2026-11", "2026-04", "2025-10"])
+        XCTAssertEqual(history.dayCount, 4)
+        XCTAssertEqual(history.defaultMonth(at: april)?.id, "2026-04")
+        XCTAssertEqual(history.defaultMonth(at: july)?.id, "2026-04")
+        XCTAssertEqual(history.months.first?.days, ["2026-11-19", "2026-11-14"])
+        XCTAssertEqual(history.filtered { $0.hasSuffix("-10") }.map(\.id), ["2026-04"])
+        XCTAssertEqual(history.filtered { $0.hasSuffix("-01") }.first?.days, ["2025-10-01"])
+        XCTAssertNil(AttendanceHistory(log: AttendanceLog()).defaultMonth(at: april))
+    }
+
     func testMonthlyReportUsesOneSetOfTotalsForCalendarWeeksAndCSV() throws {
         let log = try AttendanceLog(data: Data(#"{"2026-12-04":{"entries":["2026-12-04T09:00:00+08:00","2026-12-04T18:30:00+08:00"]},"2026-12-05":{"entries":["2026-12-05T09:00:00+08:00","2026-12-05T11:00:00+08:00"]},"2027-01-01":{"entries":[]}}"#.utf8))
         let first = try XCTUnwrap(WorkTime.start("2026-12-01"))

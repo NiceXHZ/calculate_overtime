@@ -212,64 +212,193 @@ private struct PunchClockText: View {
 }
 
 struct RecordsView: View {
+    let today: Date
     let log: AttendanceLog
     let details: (String) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
+    @State private var selectedMonth: String?
 
     var body: some View {
-        let days = log.dates.reversed().filter { log.entryCount(on: $0) > 0 }
+        let history = AttendanceHistory(log: log)
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = days.filter { key in
-            if search.isEmpty || key.contains(search) { return true }
-            guard let date = WorkTime.start(key) else { return false }
-            return attendanceDate(date, template: "MMMMdEEE").contains(search)
-                || attendanceDate(date, template: "yyyyMMMMdEEEE").contains(search)
-        }
-        let grouped = Dictionary(grouping: matches) { String($0.prefix(7)) }
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                AttendanceHeading(title: "打卡", accent: "明细",
-                                  detail: days.isEmpty ? nil : "共 \(days.count) 天有打卡",
-                                  kicker: "DAILY RECORDS")
-                if days.isEmpty {
-                    AttendanceCard {
-                        ContentUnavailableView("暂无打卡记录", systemImage: "clock",
-                                               description: Text("在「今天」打卡，或从设置导入 JSON。"))
-                    }
-                } else if matches.isEmpty {
-                    AttendanceCard { ContentUnavailableView.search(text: search) }
-                } else {
-                    ForEach(grouped.keys.sorted(by: >), id: \.self) { month in
-                        monthRecords(month, days: grouped[month] ?? [])
+        let month = history.months.first { $0.id == selectedMonth } ?? history.defaultMonth(at: today)
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    AttendanceHeading(title: "打卡", accent: "明细",
+                                      detail: history.dayCount == 0 ? nil : "共 \(history.dayCount) 天有打卡",
+                                      kicker: "DAILY RECORDS")
+                        .id("records-top")
+                    if let month {
+                        if search.isEmpty {
+                            monthChooser(month, in: history.months)
+                            monthRecords(month, showsTitle: false)
+                        } else {
+                            searchResults(history, search: search)
+                        }
+                    } else {
+                        AttendanceCard {
+                            ContentUnavailableView("暂无打卡记录", systemImage: "clock",
+                                                   description: Text("在「今天」打卡，或从设置导入 JSON。"))
+                        }
                     }
                 }
+                .attendancePage()
             }
-            .attendancePage()
+            .onChange(of: search) { _, _ in
+                scroll.scrollTo("records-top", anchor: .top)
+            }
         }
         .background { AttendanceBackdrop() }
         .navigationTitle("记录")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "搜索日期或星期")
+        .searchable(text: $query, prompt: "搜索所有月份的日期或星期")
     }
 
-    private func monthRecords(_ month: String, days: [String]) -> some View {
-        AttendanceCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label(WorkTime.start(month + "-01").map { attendanceDate($0, template: "yyyyMMMM") } ?? month,
-                          systemImage: "calendar")
-                        .font(.headline)
-                        .foregroundStyle(AttendanceStyle.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Text("\(days.count) 天")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AttendanceStyle.muted)
+    private func searchResults(_ history: AttendanceHistory, search: String) -> some View {
+        let matches = history.filtered { key in
+            if key.contains(search) { return true }
+            guard let date = WorkTime.start(key) else { return false }
+            return attendanceDate(date, template: "MMMMdEEE").contains(search)
+                || attendanceDate(date, template: "yyyyMMMMdEEEE").contains(search)
+        }
+
+        return Group {
+            if matches.isEmpty {
+                AttendanceCard { ContentUnavailableView.search(text: search) }
+            } else {
+                let count = matches.reduce(0) { $0 + $1.days.count }
+                Text("找到 \(count) 天记录")
+                    .font(.attendanceNumber(.subheadline, weight: .medium))
+                    .foregroundStyle(AttendanceStyle.muted)
+                ForEach(matches) { month in
+                    monthRecords(month, showsTitle: true)
                 }
-                ForEach(Array(days.enumerated()), id: \.element) { item in
-                    if item.offset > 0 { Divider().overlay(AttendanceStyle.line) }
-                    recordRow(item.element)
+            }
+        }
+    }
+
+    private func monthChooser(_ month: AttendanceHistory.Month, in months: [AttendanceHistory.Month]) -> some View {
+        let index = months.firstIndex { $0.id == month.id } ?? 0
+        let older = months.indices.contains(index + 1) ? months[index + 1] : nil
+        let newer = months.indices.contains(index - 1) ? months[index - 1] : nil
+        return VStack(alignment: .leading, spacing: 8) {
+            if months.count > 1 {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 3) {
+                        monthStep("上一个有记录的月份", symbol: "chevron.left", target: older)
+                        monthMenu(month, months: months)
+                        monthStep("下一个有记录的月份", symbol: "chevron.right", target: newer)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        monthMenu(month, months: months)
+                        HStack(spacing: 8) {
+                            monthStep("上一个有记录的月份", symbol: "chevron.left", target: older)
+                            monthStep("下一个有记录的月份", symbol: "chevron.right", target: newer)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                }
+                .padding(.vertical, 2)
+                .glassEffect(.regular, in: .capsule)
+            } else {
+                Label(monthTitle(month.id), systemImage: "calendar")
+                    .font(.attendanceNumber(.headline, weight: .semibold))
+                    .foregroundStyle(AttendanceStyle.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Text("当月有打卡 \(month.days.count) 天")
+                .font(.attendanceNumber(.subheadline, weight: .medium))
+                .foregroundStyle(AttendanceStyle.muted)
+                .padding(.leading, 4)
+        }
+    }
+
+    private func monthStep(_ label: String, symbol: String, target: AttendanceHistory.Month?) -> some View {
+        Button {
+            if let target { selectedMonth = target.id }
+        } label: {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(target == nil ? AttendanceStyle.muted : AttendanceStyle.tint)
+        .accessibilityLabel(label)
+        .disabled(target == nil)
+    }
+
+    private func monthMenu(_ month: AttendanceHistory.Month, months: [AttendanceHistory.Month]) -> some View {
+        let years = Dictionary(grouping: months) { String($0.id.prefix(4)) }
+        return Menu {
+            if years.count == 1 {
+                monthOptions(months, selected: month.id)
+            } else {
+                ForEach(years.keys.sorted(by: >), id: \.self) { year in
+                    Menu("\(year)年") {
+                        monthOptions(years[year, default: []], selected: month.id)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "calendar")
+                    .accessibilityHidden(true)
+                Text(monthTitle(month.id))
+                    .font(.attendanceNumber(.headline, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(AttendanceStyle.ink)
+            .frame(minHeight: 44)
+            .padding(.horizontal, 5)
+        }
+        .accessibilityLabel("切换月份")
+        .accessibilityValue(monthTitle(month.id))
+        .accessibilityIdentifier("records-month-menu")
+    }
+
+    private func monthOptions(_ months: [AttendanceHistory.Month], selected: String) -> some View {
+        ForEach(months) { month in
+            Button {
+                selectedMonth = month.id
+            } label: {
+                if month.id == selected {
+                    Label(monthTitle(month.id), systemImage: "checkmark")
+                } else {
+                    Text(monthTitle(month.id))
+                }
+            }
+        }
+    }
+
+    private func monthTitle(_ key: String) -> String {
+        WorkTime.start(key + "-01").map { attendanceDate($0, template: "yyyyMMMM") } ?? key
+    }
+
+    private func monthRecords(_ month: AttendanceHistory.Month, showsTitle: Bool) -> some View {
+        AttendanceCard {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                if showsTitle {
+                    HStack {
+                        Label(monthTitle(month.id), systemImage: "calendar")
+                            .font(.headline)
+                            .foregroundStyle(AttendanceStyle.ink)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Text("\(month.days.count) 天")
+                            .font(.attendanceNumber(.caption, weight: .semibold))
+                            .foregroundStyle(AttendanceStyle.muted)
+                    }
+                }
+                ForEach(month.days, id: \.self) { day in
+                    VStack(spacing: 8) {
+                        if day != month.days.first { Divider().overlay(AttendanceStyle.line) }
+                        recordRow(day)
+                    }
                 }
             }
         }

@@ -43,7 +43,7 @@ private struct AttendanceHome: View {
             }
             Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
                 NavigationStack {
-                    RecordsView(log: model.log, details: { selection = DaySelection(key: $0) })
+                    RecordsView(today: today, log: model.log, details: { selection = DaySelection(key: $0) })
                         .toolbar {
                             Button("补录", systemImage: "plus") { openEditor(.now) }
                                 .disabled(!model.loaded || model.working)
