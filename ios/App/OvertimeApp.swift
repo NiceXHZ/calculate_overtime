@@ -54,6 +54,7 @@ private struct AttendanceHome: View {
                 if model.noticeID == noticeID { model.notice = nil }
             } catch { return }
         }
+        .task(id: model.undoTime) { await model.expireUndo() }
         .overlay(alignment: .top) {
             if let notice = model.notice {
                 feedbackBanner(notice)

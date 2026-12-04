@@ -58,7 +58,6 @@ struct StatisticsView: View {
                 }
             }
         }
-        .attendanceFeedback(.selection, trigger: month)
     }
 
     private var reportContent: some View {
@@ -142,7 +141,9 @@ struct StatisticsView: View {
     }
 
     private func changeMonth(to value: Date) {
+        guard value != month else { return }
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { month = value }
+        playAttendanceSelectionFeedback()
     }
 
 }

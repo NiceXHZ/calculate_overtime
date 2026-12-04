@@ -54,6 +54,16 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(try store.load().entries(on: "2026-12-04"), [date])
     }
 
+    func testBackupRejectsTimestampWithMatchingDayInPriorEra() throws {
+        let date = try XCTUnwrap(WorkTime.calendar.date(from: DateComponents(
+            era: 0, year: 2026, month: 12, day: 4, hour: 12
+        )))
+        let raw = Data("""
+        {"2026-12-04":{"entries":[\(WorkTime.milliseconds(date))]}}
+        """.utf8)
+        XCTAssertThrowsError(try AttendanceLog(data: raw))
+    }
+
     func testFileImportAcceptsExactByteLimitAndRejectsOneByteMore() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -76,6 +86,22 @@ final class StoreTests: XCTestCase {
             }
         }
         XCTAssertEqual(try store.load(), saved.log)
+    }
+
+    func testOversizedLocalRecordsAreRejectedWithoutChangingTheFile() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("attendance.json")
+        let oversized = Data(repeating: 0x20, count: AttendanceLog.maxBytes + 1)
+        try oversized.write(to: file)
+
+        XCTAssertThrowsError(try AttendanceStore(directory: directory).load()) { error in
+            guard case AttendanceError.tooLarge = error else {
+                return XCTFail("Expected size limit error, got \(error)")
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf: file), oversized)
     }
 
     func testDuplicateProtectionSpansShanghaiMidnight() throws {

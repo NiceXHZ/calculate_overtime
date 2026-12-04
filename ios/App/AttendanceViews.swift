@@ -25,6 +25,7 @@ struct TodayView: View {
         let input = TimelineInput(day: day, timestamps: log.timestamps(on: day))
         let count = input.timestamps.count
         let latest = input.timestamps.last
+        let preparedTimeline = timelineInput?.day == day ? timeline : nil
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 AttendanceHeading(title: "今日", accent: "打卡", detail: attendanceDate(today, template: "MMMMdEEEE"),
@@ -61,7 +62,7 @@ struct TodayView: View {
                     .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: latest)
                 }
                 dayOverview(day, count: count)
-                todayTimeline(count: count, sections: timelineInput?.day == day ? timeline?.sections : nil)
+                todayTimeline(count: preparedTimeline?.punchCount ?? count, sections: preparedTimeline?.sections)
             }
             .attendancePage()
         }

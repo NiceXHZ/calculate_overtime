@@ -13,8 +13,14 @@ final class AttendanceModel {
     private(set) var feedbackID = 0
     private(set) var feedback: SensoryFeedback = .success
     private(set) var noticeID = 0
-    private(set) var undoTime: Date?
-    private var undoUntil = Date.distantPast
+    private struct PendingUndo: Equatable {
+        let time: Date
+        let deadline: ContinuousClock.Instant
+    }
+
+    private let undoClock = ContinuousClock()
+    private var pendingUndo: PendingUndo?
+    var undoTime: Date? { pendingUndo?.time }
     var notice: String?
     var error: String?
 
@@ -57,10 +63,9 @@ final class AttendanceModel {
         } apply: { changed in
             let time = changed ? WorkTime.date(WorkTime.milliseconds(now)) : nil
             if let time {
-                undoTime = time
-                undoUntil = Date.now.addingTimeInterval(5)
-            } else if undoUntil <= .now {
-                undoTime = nil
+                pendingUndo = PendingUndo(time: time, deadline: undoClock.now.advanced(by: .seconds(5)))
+            } else if let pendingUndo, pendingUndo.deadline <= undoClock.now {
+                self.pendingUndo = nil
             }
             report(time.map { "已打卡 · \(WorkTime.time($0))" } ?? "刚刚已经打卡",
                    feedback: changed ? .success : .warning)
@@ -73,18 +78,25 @@ final class AttendanceModel {
             SharedAttendance.refreshWidgets()
             return result
         } apply: { _ in
-            undoTime = nil
+            pendingUndo = nil
             report("已补录 · \(WorkTime.time(date))", feedback: .success)
         }
     }
 
     func undoClockIn() async {
-        guard let time = undoTime, undoUntil > .now else {
-            undoTime = nil
+        guard let pendingUndo, pendingUndo.deadline > undoClock.now else {
+            pendingUndo = nil
             report("撤销时间已过", feedback: .warning)
             return
         }
-        await remove(time)
+        await remove(pendingUndo.time)
+    }
+
+    func expireUndo() async {
+        guard let pendingUndo else { return }
+        do { try await undoClock.sleep(until: pendingUndo.deadline) }
+        catch { return }
+        if self.pendingUndo == pendingUndo { self.pendingUndo = nil }
     }
 
     func exportBackup() async -> Data? {
@@ -112,7 +124,7 @@ final class AttendanceModel {
             if result.changed { SharedAttendance.refreshWidgets() }
             return result
         } apply: { changed in
-            undoTime = nil
+            pendingUndo = nil
             report(changed ? "已删除打卡" : "这笔打卡已不存在",
                    feedback: changed ? .success : .warning)
         }
@@ -126,7 +138,7 @@ final class AttendanceModel {
             if result.changed { SharedAttendance.refreshWidgets() }
             return result
         } apply: { _ in
-            undoTime = nil
+            pendingUndo = nil
             report("已合并打卡记录", feedback: .success)
         }
     }

@@ -177,6 +177,9 @@ struct AttendanceLog: Equatable, Sendable {
                 default: throw AttendanceError.invalidBackup
                 }
                 let date = WorkTime.date(milliseconds)
+                guard WorkTime.calendar.component(.era, from: date) == 1 else {
+                    throw AttendanceError.invalidBackup
+                }
                 let actualDay = WorkTime.day(date)
                 if actualDay == key { return milliseconds }
                 if repairRoundedMidnight, case .integer = value,
@@ -324,6 +327,10 @@ struct AttendanceStore: Sendable {
     }
 
     func merge(contentsOf url: URL) throws -> Mutation {
+        try merge(readBounded(url))
+    }
+
+    private func readBounded(_ url: URL) throws -> Data {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
 
@@ -334,7 +341,7 @@ struct AttendanceStore: Sendable {
             guard chunk.count <= limit - data.count else { throw AttendanceError.tooLarge }
             data.append(chunk)
         }
-        return try merge(data)
+        return data
     }
 
     @discardableResult
@@ -401,7 +408,7 @@ struct AttendanceStore: Sendable {
     }
 
     private func read() throws -> AttendanceLog {
-        do { return try AttendanceLog(data: Data(contentsOf: file), repairRoundedMidnight: true) }
+        do { return try AttendanceLog(data: readBounded(file), repairRoundedMidnight: true) }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return AttendanceLog() }
     }
 
