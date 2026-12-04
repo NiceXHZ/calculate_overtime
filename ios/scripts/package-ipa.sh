@@ -45,7 +45,8 @@ codesign --force --sign - --entitlements "$entitlements" --generate-entitlement-
 codesign --force --sign - --entitlements "$entitlements" --generate-entitlement-der "$app"
 codesign --verify --deep --strict "$app"
 
-ipa="$output_dir/overtime-ios-altstore.ipa"
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+ipa="$output_dir/overtime-log-$version.ipa"
 rm -f "$ipa"
 (cd "$work_dir" && ditto -c -k --keepParent Payload "$ipa")
 printf '%s\n' "$ipa"

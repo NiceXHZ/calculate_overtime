@@ -13,7 +13,7 @@
 
 ## GitHub Actions 与 AltStore Classic
 
-将代码推到 GitHub 后，`iOS IPA` 工作流会运行共享逻辑测试，在 macOS 上构建，并上传 `overtime-ios-altstore` artifact。也可以在 Actions 中手动运行该工作流。下载并解压 artifact，再从 AltStore Classic 的「My Apps」导入其中的 IPA。出现扩展选项时选择 **Keep App Extensions** 以保留小组件。
+将代码推到 GitHub 后，`iOS IPA` 工作流会运行共享逻辑测试，在 macOS 上构建，并上传 `overtime-log-ios` artifact（内含带版本号的 IPA）。也可以在 Actions 中手动运行该工作流。下载并解压 artifact，再从 AltStore Classic 的「My Apps」导入其中的 IPA。出现扩展选项时选择 **Keep App Extensions** 以保留小组件。
 
 包内的 App 和小组件均声明同一个 App Group，打包时先用临时签名保留这项能力，安装时由 AltStore 用你的账号重新签名。程序会识别 AltStore 写入的 App Group。签名环境无法提供共享容器时，App 和快捷指令可以使用 App 私有存储，小组件会提示「记录不可用」。重新安装或更换签名账号前先导出 JSON 备份。
 

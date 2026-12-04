@@ -7,7 +7,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.4.2"
-    CURRENT_PROJECT_VERSION: "11"
+    CURRENT_PROJECT_VERSION: "12"
     OVERTIME_APP_GROUP: group.com.nicexhz.overtime
     TARGETED_DEVICE_FAMILY: "1"
 targets:
@@ -26,7 +26,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Overtime Tracker
+        CFBundleDisplayName: Overtime Log
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         OvertimeAppGroup: $(OVERTIME_APP_GROUP)
