@@ -1,6 +1,6 @@
 # 加班统计工具 · iOS
 
-当前发布 **1.4.10（build 25）**，最低 iOS 27。原生 SwiftUI 应用。使用 iOS 27 的 Liquid Glass 标签栏、工具栏、弹层和打卡按钮，包含更清晰的边框、高光和透明度表现，图标沿用网页端的绿色时钟。支持深浅色、大字体、VoiceOver 和系统「减少动态效果」。打卡、补录和删除按处理结果反馈。弹层开合、搜索、切换月份、取消删除等操作也有轻量触感，App 添加的触感可在「设置」关闭。原生系统控件的触感遵循 iOS 设置。
+当前可下载 **1.4.8（build 21）**，最低 iOS 27。原生 SwiftUI 应用使用 Liquid Glass 标签栏、工具栏、弹层和打卡按钮，沿用网页端的绿色时钟图标。支持深浅色、大字体、VoiceOver 和系统「减少动态效果」。打卡、补录和删除按处理结果反馈。App 添加的触感可在「设置」关闭，原生系统控件的触感遵循 iOS 设置。
 
 - **今天**　按北京时间打卡，查看分时段明细和加班概览，或撤销本次打卡。时间采用 12 小时制，小时补零。
 - **记录**　按月浏览有记录的月份，按日期或星期搜索全部历史，补录或删除打卡。
@@ -11,11 +11,11 @@
 
 工作日和休息日的统计口径见[数据格式与规则](../docs/DATA_FORMAT.md)。记录在本机保存；联网只用于更新公开节假日数据。旧版快捷指令保存到 iCloud Drive 的 JSON 可以手动导入，导入后使用 App 内置的快捷指令动作继续打卡。
 
-补录、单日明细和月报图片使用原生弹层，透出原页面。月历和月报图片用虚线边框标记今天，图例采用相同描边。完整变化见 [iOS 更新记录](CHANGELOG.md)。
+**1.4.10（build 25）** 待发布。开发版让补录、单日明细和月报图片的原生弹层透出原页面，统一月历、图例和月报图片的「今天」虚线边框，并扩展弹层开合、搜索和切换月份等操作的触感。完整变化见 [iOS 更新记录](CHANGELOG.md)。
 
 ## 使用 AltStore Classic 安装
 
-1. 从 [iOS 1.4.10 发布页](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.10)的 **Assets** 下载 `overtime-tracker-1.4.10.ipa`。
+1. 从 [iOS 1.4.8 发布页](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.8)的 **Assets** 下载 `overtime-tracker-1.4.8.ipa`。
 2. 在 AltStore Classic 的「My Apps」选择下载的 IPA。如果出现扩展选项，选 **Keep App Extensions** 以保留小组件。
 3. 先启动 App，再添加主屏幕小组件或快捷指令。AltStore 注册使用英文基础名称，简体中文系统会显示本地化名称「加班统计工具」。
 
