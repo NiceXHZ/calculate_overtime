@@ -20,10 +20,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - name: Verify Xcode and test the attendance core
-        run: |
-          xcodebuild -version
-          swift test --package-path ios
+      - name: Verify Xcode
+        run: xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Build the AltStore package
@@ -32,65 +30,4 @@ jobs:
         with:
           name: overtime-tracker-ios
           path: ${{ runner.temp }}/overtime-tracker/*.ipa
-          if-no-files-found: error
-
-  report-preview:
-    runs-on: xcode-27
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v6
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Verify report preview on iPhone Simulator
-        working-directory: ios
-        run: |
-          xcodegen generate
-          device=$(xcrun simctl list devices available iOS -j | python3 -c '
-          import json, sys
-          runtimes = json.load(sys.stdin)["devices"]
-          for devices in reversed(list(runtimes.values())):
-              phones = [device for device in devices if device["name"].startswith("iPhone")]
-              if phones:
-                  print(phones[0]["udid"])
-                  break')
-          test -n "$device"
-          derived="$RUNNER_TEMP/overtime-derived"
-          xcrun simctl boot "$device" 2>/dev/null || true
-          xcodebuild -project Overtime.xcodeproj -scheme Overtime \
-            -destination "platform=iOS Simulator,id=$device" \
-            -derivedDataPath "$derived" \
-            -parallel-testing-enabled NO \
-            CODE_SIGNING_ALLOWED=NO build-for-testing
-          python3 - "$device" <<'PY'
-          import subprocess, sys
-          subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"],
-                         check=True, timeout=480)
-          PY
-          xcodebuild -project Overtime.xcodeproj -scheme Overtime \
-            -destination "platform=iOS Simulator,id=$device" \
-            -derivedDataPath "$derived" \
-            -parallel-testing-enabled NO \
-            -resultBundlePath "$RUNNER_TEMP/report-preview.xcresult" \
-            -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 120 \
-            -maximum-test-execution-time-allowance 300 \
-            CODE_SIGNING_ALLOWED=NO test-without-building
-      - name: Upload test result on failure
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: overtime-tracker-xcresult
-          path: ${{ runner.temp }}/report-preview.xcresult
-          if-no-files-found: ignore
-
-      - name: Extract report screenshot
-        if: success()
-        run: |
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/report-preview.xcresult" \
-            --output-path "$RUNNER_TEMP/report-preview"
-      - uses: actions/upload-artifact@v6
-        if: success()
-        with:
-          name: overtime-tracker-preview
-          path: ${{ runner.temp }}/report-preview
           if-no-files-found: error

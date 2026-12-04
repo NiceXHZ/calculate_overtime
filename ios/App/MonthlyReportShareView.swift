@@ -32,6 +32,7 @@ struct MonthlyReportShareView: View {
                         .frame(maxWidth: .infinity, minHeight: 180)
                 }
             }
+            .scrollBounceBehavior(.basedOnSize)
             .background { SheetBackdrop() }
             .navigationTitle("月报图片")
             .navigationBarTitleDisplayMode(.inline)
@@ -67,6 +68,7 @@ struct MonthlyReportShareView: View {
             }
         }
         .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(saving)
     }
 

@@ -93,32 +93,21 @@ private struct AttendanceHome: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.notice)
         .sensoryFeedback(trigger: model.feedbackID) { _, _ in haptics ? model.feedback : nil }
         .sensoryFeedback(trigger: tab) { _, _ in haptics ? .selection : nil }
-        .sheet(item: $selection, onDismiss: presentPendingEditor) { day in
+        .sheet(item: $selection) { day in
             DayDetail(key: day.key, entries: model.log.rows(on: day.key),
                       overtime: model.log.overtime(on: day.key, cutoff: cutoff, holiday: model.holidays[day.key]),
                       working: model.working,
-                      add: {
-                          editingDate = WorkTime.start(day.key) ?? .now
-                          selection = nil
-                      },
+                      add: { await model.add($0) },
                       remove: { date in Task { await model.remove(date) } })
                 .task(id: day.key) { await model.loadHolidays(for: String(day.key.prefix(4))) }
+                .modifier(AttendanceErrorAlert(error: $model.error))
         }
         .sheet(isPresented: $showingEditor, onDismiss: { editingDate = nil }) {
-            EntryEditor(date: editingDate ?? .now, working: model.working) { date in
-                Task {
-                    if await model.add(date) { showingEditor = false }
-                }
-            }
+            EntryEditorSheet(date: editingDate ?? .now, working: model.working,
+                             save: { await model.add($0) }, close: { showingEditor = false })
+                .modifier(AttendanceErrorAlert(error: $model.error))
         }
-        .alert("无法完成操作", isPresented: Binding(
-            get: { model.error != nil },
-            set: { if !$0 { model.error = nil } }
-        )) {
-            Button("好", role: .cancel) { model.error = nil }
-        } message: {
-            Text(model.error ?? "")
-        }
+        .modifier(AttendanceErrorAlert(error: $model.error, active: selection == nil && !showingEditor))
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             switch result {
             case .success(let url): Task { await model.importBackup(url) }
@@ -220,10 +209,6 @@ private struct AttendanceHome: View {
         showingEditor = true
     }
 
-    private func presentPendingEditor() {
-        if editingDate != nil { showingEditor = true }
-    }
-
     private func prepareExport(_ data: Data, type: UTType, name: String) {
         document = AttendanceDocument(data)
         exportType = type
@@ -234,6 +219,22 @@ private struct AttendanceHome: View {
     private func exportCSV(_ month: String, _ rows: [String]) {
         let csv = (["日期,打卡次数,加班秒数"] + rows).joined(separator: "\r\n")
         prepareExport(Data(("\u{FEFF}" + csv + "\r\n").utf8), type: .commaSeparatedText, name: "overtime-\(month)")
+    }
+}
+
+private struct AttendanceErrorAlert: ViewModifier {
+    @Binding var error: String?
+    var active = true
+
+    func body(content: Content) -> some View {
+        content.alert("无法完成操作", isPresented: Binding(
+            get: { active && error != nil },
+            set: { if !$0 { error = nil } }
+        )) {
+            Button("好", role: .cancel) { error = nil }
+        } message: {
+            Text(error ?? "")
+        }
     }
 }
 

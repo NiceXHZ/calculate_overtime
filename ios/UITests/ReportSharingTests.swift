@@ -55,7 +55,7 @@ extension ReportSharingTests {
         XCTAssertTrue(date.exists)
         XCTAssertTrue(time.exists)
         XCTAssertGreaterThan(cancel.frame.minY, app.frame.height * 0.55)
-        XCTAssertGreaterThan(time.frame.maxY, app.frame.height * 0.84)
+        XCTAssertGreaterThanOrEqual(time.frame.midY - date.frame.midY, 58)
 
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "compact-punch-editor"
@@ -100,6 +100,19 @@ extension ReportSharingTests {
         let confirm = app.buttons["confirm-inline-delete"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["cancel-inline-delete"].exists)
-        XCTAssertTrue(delete.exists, "The punch row stays in place while confirmation floats above it")
+        XCTAssertTrue(delete.exists)
+        XCTAssertGreaterThan(confirm.frame.minY, delete.frame.maxY)
+
+        app.buttons["cancel-inline-delete"].tap()
+        let add = app.buttons["day-detail-add"]
+        let detailTitle = app.navigationBars.firstMatch.label
+        add.tap()
+        let cancel = app.buttons["entry-editor-cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.datePickers["entry-editor-time"].exists)
+        cancel.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.navigationBars.firstMatch.label, detailTitle)
+        XCTAssertTrue(delete.exists, "Canceling a backfill should return to the selected day's punches")
     }
 }

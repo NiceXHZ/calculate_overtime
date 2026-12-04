@@ -339,9 +339,23 @@ struct DayDetail: View {
     let entries: [PunchRow]
     let overtime: Int
     let working: Bool
-    let add: () -> Void
+    let add: (Date) async -> Bool
     let remove: (Date) -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var pendingDelete: TimeRow?
+    @State private var editing = false
+
+    private enum ScrollTarget: Hashable {
+        case deleteConfirmation
+    }
+
+    private var editorDate: Date {
+        let now = Date.now
+        guard key != WorkTime.day(now), let start = WorkTime.start(key) else { return now }
+        let time = WorkTime.calendar.dateComponents([.hour, .minute], from: now)
+        return WorkTime.calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0,
+                                      second: 0, of: start) ?? start
+    }
 
     var body: some View {
         let times = Dictionary(grouping: entries, by: \.id.milliseconds)
@@ -352,67 +366,78 @@ struct DayDetail: View {
             byPeriod[period].map { PeriodSection(id: period, rows: $0) }
         }
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    overview
-                        .padding(.bottom, 10)
-                    if sections.isEmpty {
-                        Label("这天没有打卡", systemImage: "clock")
-                            .font(.subheadline)
-                            .foregroundStyle(AttendanceStyle.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                            .background(AttendanceStyle.surface.opacity(0.72),
-                                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    } else {
-                        ForEach(sections) { section in
-                            periodHeader(section.id, count: section.punchCount)
-                                .padding(.top, 10)
-                            ForEach(section.rows) { row in
-                                timeRow(row, period: section.id)
-                                    .padding(.bottom, 5)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        overview
+                            .padding(.bottom, 12)
+                        if sections.isEmpty {
+                            Label("这天没有打卡", systemImage: "clock")
+                                .font(.body)
+                                .foregroundStyle(AttendanceStyle.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(16)
+                                .background(AttendanceStyle.surface.opacity(0.72),
+                                            in: RoundedRectangle(cornerRadius: 16))
+                        } else {
+                            ForEach(sections) { section in
+                                periodHeader(section.id, count: section.punchCount)
+                                    .padding(.top, 12)
+                                ForEach(section.rows) { row in
+                                    VStack(spacing: 8) {
+                                        timeRow(row, period: section.id)
+                                        if pendingDelete?.id == row.id {
+                                            confirmation(for: row)
+                                                .id(ScrollTarget.deleteConfirmation)
+                                                .transition(.opacity)
+                                        }
+                                    }
+                                    .padding(.bottom, 8)
+                                }
                             }
                         }
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 12)
+                    .padding(.bottom, 20)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 20)
+                .swipeActionsContainer()
+                .scrollBounceBehavior(.basedOnSize)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: entries.map(\.id))
+                .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: pendingDelete?.id)
+                .onChange(of: pendingDelete?.id) { _, _ in
+                    guard let row = pendingDelete else { return }
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                        scroll.scrollTo(ScrollTarget.deleteConfirmation)
+                    }
+                    AccessibilityNotification.Announcement(
+                        "删除 \(row.period.rawValue) \(WorkTime.detailTime(row.time)) 的打卡？"
+                    ).post()
+                }
             }
-            .swipeActionsContainer()
-            .scrollBounceBehavior(.basedOnSize)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: entries.map(\.id))
             .background { SheetBackdrop() }
             .navigationTitle("打卡明细 · " + key)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("补录", systemImage: "plus", action: add)
-                        .disabled(working || key > WorkTime.day(.now))
+                    Button("补录", systemImage: "plus") {
+                        pendingDelete = nil
+                        editing = true
+                    }
+                    .accessibilityIdentifier("day-detail-add")
+                    .disabled(working || key > WorkTime.day(.now))
                 }
             }
-            .overlay(alignment: .bottom) {
-                if let pendingDelete {
-                    confirmation(for: pendingDelete)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 10)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: pendingDelete?.id)
-            .onChange(of: pendingDelete?.id) { _, _ in
-                guard let row = pendingDelete else { return }
-                let time = WorkTime.detailTime(row.time)
-                AccessibilityNotification.Announcement(
-                    "删除 \(row.period.rawValue) \(time) 的打卡？"
-                ).post()
+            .navigationDestination(isPresented: $editing) {
+                EntryEditor(date: editorDate, lockedDay: WorkTime.start(key),
+                            working: working, save: add, close: { editing = false })
+                    .navigationBarBackButtonHidden()
             }
         }
-        .presentationDetents([.fraction(0.618)])
-        // 向下拖动时优先移动弹层，而不是先让列表滚动，快速下拉可以立即关闭。
-        .presentationContentInteraction(.resizes)
+        .presentationDetents([textSize.isAccessibilitySize ? .large : .fraction(0.618)])
         .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(working)
     }
 
     private var overview: some View {
@@ -420,7 +445,7 @@ struct DayDetail: View {
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 14) {
                 overviewMetric("打卡", value: "\(entries.count) 次")
-                Divider().frame(height: 34)
+                Divider().frame(height: 40)
                 overviewMetric("加班", value: overtimeText)
                 Spacer(minLength: 0)
             }
@@ -430,7 +455,7 @@ struct DayDetail: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AttendanceStyle.surface.opacity(0.72),
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -444,10 +469,10 @@ struct DayDetail: View {
     private func overviewMetric(_ label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label)
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(AttendanceStyle.muted)
             Text(value)
-                .font(.system(.body, design: .rounded, weight: .semibold))
+                .font(.system(.title3, design: .rounded, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(AttendanceStyle.ink)
         }
@@ -456,22 +481,22 @@ struct DayDetail: View {
     private func periodHeader(_ period: PunchPeriod, count: Int) -> some View {
         HStack(spacing: 8) {
             Text(period.rawValue)
-                .font(.footnote.weight(.semibold))
+                .font(.body.weight(.semibold))
                 .foregroundStyle(AttendanceStyle.ink)
             Text("\(count) 次")
-                .font(.caption.monospacedDigit())
+                .font(.subheadline.monospacedDigit())
                 .foregroundStyle(AttendanceStyle.muted)
             Spacer(minLength: 0)
         }
         .padding(.leading, 12)
-        .padding(.vertical, 2)
+        .padding(.bottom, 8)
     }
 
     private func timeRow(_ row: TimeRow, period: PunchPeriod) -> some View {
         let time = WorkTime.detailTime(row.time)
         return HStack(spacing: 10) {
             Text(time)
-                .font(.system(.body, design: .monospaced).weight(.medium))
+                .font(.system(.title3, design: .monospaced, weight: .medium))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -488,7 +513,7 @@ struct DayDetail: View {
                 pendingDelete = pendingDelete?.id == row.id ? nil : row
             } label: {
                 Image(systemName: "trash")
-                    .font(.subheadline)
+                    .font(.body.weight(.medium))
                     .foregroundStyle(AttendanceStyle.muted)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -498,9 +523,10 @@ struct DayDetail: View {
             .accessibilityIdentifier("punch-delete-button")
             .disabled(working)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 4)
-        .frame(minHeight: 48)
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 8)
+        .frame(minHeight: 62)
         .background {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(pendingDelete?.id == row.id ? AttendanceStyle.soft.opacity(0.9)
@@ -522,68 +548,58 @@ struct DayDetail: View {
 
     private func confirmation(for row: TimeRow) -> some View {
         let time = WorkTime.detailTime(row.time)
-        return VStack(alignment: .leading, spacing: 11) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "trash.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(AttendanceStyle.danger)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("删除这笔打卡？")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AttendanceStyle.ink)
-                    Text("\(row.period.rawValue) · \(time)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(AttendanceStyle.muted)
-                }
-                Spacer(minLength: 0)
+        return VStack(alignment: .leading, spacing: 6) {
+            Label("删除这笔打卡？", systemImage: "trash.circle.fill")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(AttendanceStyle.danger)
+            Text("\(row.period.rawValue) · \(time)")
+                .font(.body.monospacedDigit())
+                .foregroundStyle(AttendanceStyle.ink)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { confirmationActions(for: row) }
+                VStack(alignment: .leading, spacing: 2) { confirmationActions(for: row) }
             }
-            GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button { pendingDelete = nil } label: {
-                        Text("取消")
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .foregroundStyle(AttendanceStyle.ink)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.glass)
-                    .accessibilityIdentifier("cancel-inline-delete")
-
-                    Button(role: .destructive) {
-                        pendingDelete = nil
-                        remove(row.time)
-                    } label: {
-                        Text("确认删除")
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .foregroundStyle(AttendanceStyle.danger)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.glass)
-                    .tint(AttendanceStyle.danger.opacity(0.35))
-                    .accessibilityIdentifier("confirm-inline-delete")
-                }
-            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(14)
-        .background {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(AttendanceStyle.surface.opacity(0.28))
-                }
-        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
         .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(AttendanceStyle.line.opacity(0.5))
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(AttendanceStyle.danger.opacity(0.22))
         }
-        .shadow(color: AttendanceStyle.ink.opacity(0.16), radius: 16, y: 6)
+        .disabled(working)
+    }
+
+    @ViewBuilder
+    private func confirmationActions(for row: TimeRow) -> some View {
+        Button { pendingDelete = nil } label: {
+            Text("取消")
+                .font(.body.weight(.medium))
+                .foregroundStyle(AttendanceStyle.ink)
+                .padding(.horizontal, 8)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("cancel-inline-delete")
+
+        Button(role: .destructive) {
+            pendingDelete = nil
+            remove(row.time)
+        } label: {
+            Text("确认删除")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(AttendanceStyle.danger)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(AttendanceStyle.danger.opacity(0.12), in: Capsule())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("confirm-inline-delete")
     }
 
     private struct PeriodSection: Identifiable {
@@ -600,60 +616,102 @@ struct DayDetail: View {
     }
 }
 
-struct EntryEditor: View {
-    @Environment(\.dismiss) private var dismiss
-    @State var date: Date
+struct EntryEditorSheet: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var fieldsHeight: CGFloat = 178
+    let date: Date
     let working: Bool
-    let save: (Date) -> Void
-    @State private var fieldsHeight: CGFloat = 130
+    let save: (Date) async -> Bool
+    let close: () -> Void
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                DatePicker("打卡日期", selection: $date, in: ...Date.now, displayedComponents: .date)
-                    .frame(minHeight: 46)
-                    .accessibilityIdentifier("entry-editor-date")
-                Divider()
-                DatePicker("打卡时间", selection: $date, in: ...Date.now, displayedComponents: .hourAndMinute)
-                    .frame(minHeight: 46)
-                    .accessibilityIdentifier("entry-editor-time")
+            EntryEditor(date: date, working: working, save: save, close: close,
+                        onHeightChange: { fieldsHeight = $0 })
+        }
+        .presentationDetents([textSize.isAccessibilitySize ? .large : .height(fieldsHeight + 56)])
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(working)
+    }
+}
+
+struct EntryEditor: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State var date: Date
+    var lockedDay: Date? = nil
+    let working: Bool
+    let save: (Date) async -> Bool
+    let close: () -> Void
+    var onHeightChange: ((CGFloat) -> Void)? = nil
+
+    var body: some View {
+        Group {
+            if textSize.isAccessibilitySize {
+                ScrollView { fields }
+                    .scrollBounceBehavior(.basedOnSize)
+            } else {
+                fields
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .datePickerStyle(.compact)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)
-            .background(AttendanceStyle.surface, in: RoundedRectangle(cornerRadius: 18))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { height in
-                if height > 0 { fieldsHeight = height }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .disabled(working)
-            .background { SheetBackdrop() }
-            .navigationTitle("补录打卡")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                        .accessibilityIdentifier("entry-editor-cancel")
-                        .disabled(working)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        if let minute = WorkTime.calendar.dateInterval(of: .minute, for: date)?.start {
-                            save(minute)
-                        }
-                    }
-                    .accessibilityIdentifier("entry-editor-save")
+        }
+        .background { SheetBackdrop() }
+        .navigationTitle("补录打卡")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消", action: close)
+                    .accessibilityIdentifier("entry-editor-cancel")
                     .disabled(working)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    guard let minute = WorkTime.calendar.dateInterval(of: .minute, for: date)?.start else { return }
+                    Task {
+                        if await save(minute) { close() }
+                    }
                 }
+                .accessibilityIdentifier("entry-editor-save")
+                .disabled(working)
             }
         }
         .environment(\.calendar, WorkTime.calendar)
         .environment(\.timeZone, WorkTime.zone)
-        .presentationDetents([.height(fieldsHeight + 56)])
-        .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(working)
+    }
+
+    private var fields: some View {
+        VStack(spacing: 0) {
+            if let lockedDay {
+                LabeledContent("打卡日期", value: attendanceDate(lockedDay, template: "yyyyMMMMd"))
+                    .frame(minHeight: 62)
+                    .accessibilityIdentifier("entry-editor-date")
+            } else {
+                DatePicker("打卡日期", selection: $date, in: ...Date.now, displayedComponents: .date)
+                    .frame(minHeight: 62)
+                    .accessibilityIdentifier("entry-editor-date")
+            }
+            Divider()
+            Group {
+                if let lockedDay, let nextDay = WorkTime.calendar.date(byAdding: .day, value: 1, to: lockedDay) {
+                    let latest = min(Date.now, nextDay.addingTimeInterval(-1))
+                    DatePicker("打卡时间", selection: $date, in: lockedDay...max(lockedDay, latest),
+                               displayedComponents: .hourAndMinute)
+                } else {
+                    DatePicker("打卡时间", selection: $date, in: ...Date.now, displayedComponents: .hourAndMinute)
+                }
+            }
+            .frame(minHeight: 62)
+            .accessibilityIdentifier("entry-editor-time")
+        }
+        .datePickerStyle(.compact)
+        .font(.title3)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(AttendanceStyle.surface, in: RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { height in
+            if height > 0 { onHeightChange?(height) }
+        }
+        .disabled(working)
     }
 }
