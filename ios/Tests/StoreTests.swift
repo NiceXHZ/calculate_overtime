@@ -54,6 +54,30 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(try store.load().entries(on: "2026-12-04"), [date])
     }
 
+    func testFileImportAcceptsExactByteLimitAndRejectsOneByteMore() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = AttendanceStore(directory: directory)
+        let file = directory.appendingPathComponent("backup.json")
+        var backup = Data(#"{"2026-12-04":{"entries":["2026-12-04T18:30:00+08:00"]}}"#.utf8)
+        backup.append(Data(repeating: 0x20, count: AttendanceLog.maxBytes - backup.count))
+        try backup.write(to: file)
+
+        let saved = try store.merge(contentsOf: file)
+        XCTAssertTrue(saved.changed)
+        XCTAssertEqual(saved.log.entries(on: "2026-12-04").count, 1)
+
+        backup.append(0x20)
+        try backup.write(to: file)
+        XCTAssertThrowsError(try store.merge(contentsOf: file)) { error in
+            guard case AttendanceError.tooLarge = error else {
+                return XCTFail("Expected size limit error, got \(error)")
+            }
+        }
+        XCTAssertEqual(try store.load(), saved.log)
+    }
+
     func testDuplicateProtectionSpansShanghaiMidnight() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

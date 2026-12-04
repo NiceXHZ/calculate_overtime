@@ -323,6 +323,20 @@ struct AttendanceStore: Sendable {
         try update { $0.remove(date) }
     }
 
+    func merge(contentsOf url: URL) throws -> Mutation {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+
+        var data = Data()
+        let limit = AttendanceLog.maxBytes
+        while let chunk = try file.read(upToCount: min(64 * 1024, limit - data.count + 1)),
+              !chunk.isEmpty {
+            guard chunk.count <= limit - data.count else { throw AttendanceError.tooLarge }
+            data.append(chunk)
+        }
+        return try merge(data)
+    }
+
     @discardableResult
     func merge(_ data: Data) throws -> Mutation {
         let incoming = try AttendanceLog(data: data)

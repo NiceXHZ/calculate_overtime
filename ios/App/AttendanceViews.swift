@@ -281,7 +281,6 @@ struct RecordsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, isPresented: $searchPresented, prompt: "搜索所有月份的日期或星期")
         .attendanceFeedback(.selection, trigger: searchPresented)
-        .attendanceFeedback(.selection, trigger: selectedMonth)
     }
 
     private func searchResults(_ search: String) -> some View {
@@ -346,7 +345,7 @@ struct RecordsView: View {
 
     private func monthStep(_ label: String, symbol: String, target: AttendanceHistory.Month?) -> some View {
         Button {
-            if let target { selectedMonth = target.id }
+            if let target { selectMonth(target.id) }
         } label: {
             Image(systemName: symbol)
                 .font(.subheadline.weight(.semibold))
@@ -393,7 +392,7 @@ struct RecordsView: View {
     private func monthOptions(_ months: [AttendanceHistory.Month], selected: String) -> some View {
         ForEach(months) { month in
             Button {
-                if month.id != selected { selectedMonth = month.id }
+                if month.id != selected { selectMonth(month.id) }
             } label: {
                 if month.id == selected {
                     Label(monthTitle(month.id), systemImage: "checkmark")
@@ -402,6 +401,12 @@ struct RecordsView: View {
                 }
             }
         }
+    }
+
+    private func selectMonth(_ id: String) {
+        guard selectedMonth != id else { return }
+        selectedMonth = id
+        playAttendanceSelectionFeedback()
     }
 
     private func monthTitle(_ key: String) -> String {

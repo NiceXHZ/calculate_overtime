@@ -1,4 +1,5 @@
 import CoreTransferable
+import ImageIO
 import Photos
 import SwiftUI
 import UIKit
@@ -64,6 +65,7 @@ struct MonthlyReportShareView: View {
             .task {
                 guard output == nil else { return }
                 await Task.yield()
+                guard !Task.isCancelled else { return }
                 render()
             }
         }
@@ -77,7 +79,7 @@ struct MonthlyReportShareView: View {
     @ViewBuilder
     private func actions(_ output: ReportPicture) -> some View {
         Button {
-            Task { await saveToPhotos(output.payload.data) }
+            Task { await saveToPhotos(output.payload) }
         } label: {
             Label(saved ? "已保存到照片" : saving ? "正在保存" : "保存到照片",
                   systemImage: saved ? "checkmark" : "photo.badge.arrow.down")
@@ -111,15 +113,16 @@ struct MonthlyReportShareView: View {
         let renderer = ImageRenderer(content: page)
         renderer.scale = 3
         renderer.isOpaque = true
-        guard let image = renderer.uiImage, let data = image.pngData() else {
+        guard let image = renderer.cgImage else {
             message = "无法生成图片，请稍后重试。"
             return
         }
-        output = ReportPicture(image: image, payload: ReportPNG(data: data))
+        output = ReportPicture(image: UIImage(cgImage: image, scale: renderer.scale, orientation: .up),
+                               payload: ReportPNG(image: image))
     }
 
     @MainActor
-    private func saveToPhotos(_ data: Data) async {
+    private func saveToPhotos(_ payload: ReportPNG) async {
         guard !saving && !saved else { return }
         saving = true
         defer { saving = false }
@@ -129,6 +132,7 @@ struct MonthlyReportShareView: View {
             return
         }
         do {
+            let data = try await payload.encoded()
             try await PHPhotoLibrary.shared().performChanges {
                 PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
             }
@@ -144,10 +148,30 @@ private struct ReportPicture {
     let payload: ReportPNG
 }
 
-private struct ReportPNG: Transferable {
-    let data: Data
+private actor ReportPNG: Transferable {
+    private let image: CGImage
+    private var cachedData: Data?
+
+    init(image: CGImage) {
+        self.image = image
+    }
+
+    func encoded() throws -> Data {
+        if let cachedData { return cachedData }
+
+        let buffer = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(buffer as CFMutableData,
+                                                                 UTType.png.identifier as CFString, 1, nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
+        let data = buffer as Data
+        cachedData = data
+        return data
+    }
 
     static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .png) { $0.data }
+        DataRepresentation(exportedContentType: .png) { try await $0.encoded() }
     }
 }

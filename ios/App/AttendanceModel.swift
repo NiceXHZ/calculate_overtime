@@ -12,6 +12,7 @@ final class AttendanceModel {
     private(set) var working = false
     private(set) var feedbackID = 0
     private(set) var feedback: SensoryFeedback = .success
+    private(set) var noticeID = 0
     private(set) var undoTime: Date?
     private var undoUntil = Date.distantPast
     var notice: String?
@@ -121,9 +122,7 @@ final class AttendanceModel {
         await change {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let attributes = try url.resourceValues(forKeys: [.fileSizeKey])
-            guard (attributes.fileSize ?? 0) <= AttendanceLog.maxBytes else { throw AttendanceError.tooLarge }
-            let result = try SharedAttendance.store(requireGroup: false).merge(Data(contentsOf: url))
+            let result = try SharedAttendance.store(requireGroup: false).merge(contentsOf: url)
             if result.changed { SharedAttendance.refreshWidgets() }
             return result
         } apply: { _ in
@@ -191,6 +190,7 @@ final class AttendanceModel {
     private func report(_ message: String, feedback: SensoryFeedback) {
         self.feedback = feedback
         notice = message
+        noticeID += 1
         feedbackID += 1
         AccessibilityNotification.Announcement(message).post()
     }

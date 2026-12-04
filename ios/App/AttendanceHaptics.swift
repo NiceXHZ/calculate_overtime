@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private struct AttendanceHapticFeedback<Value: Equatable>: ViewModifier {
     @AppStorage("attendanceHaptics") private var enabled = true
@@ -22,4 +23,14 @@ extension View {
     func attendanceFeedback<Value: Equatable>(_ feedback: SensoryFeedback, trigger: Value) -> some View {
         attendanceFeedback(trigger: trigger) { _, _ in feedback }
     }
+}
+
+@MainActor
+func playAttendanceSelectionFeedback() {
+    let enabled = UserDefaults.standard.object(forKey: "attendanceHaptics") as? Bool ?? true
+    guard enabled,
+          let window = UIApplication.shared.connectedScenes.lazy.compactMap({
+              ($0 as? UIWindowScene)?.keyWindow
+          }).first else { return }
+    UISelectionFeedbackGenerator(view: window).selectionChanged()
 }

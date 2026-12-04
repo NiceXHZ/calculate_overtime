@@ -46,11 +46,12 @@ private struct AttendanceHome: View {
             today = .now
             significantTimeRevision += 1
         }
-        .task(id: model.feedbackID) {
+        .task(id: model.noticeID) {
             guard model.notice != nil else { return }
+            let noticeID = model.noticeID
             do {
                 try await Task.sleep(for: .seconds(5))
-                model.notice = nil
+                if model.noticeID == noticeID { model.notice = nil }
             } catch { return }
         }
         .overlay(alignment: .top) {
