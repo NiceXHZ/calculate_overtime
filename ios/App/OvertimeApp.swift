@@ -1,0 +1,215 @@
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+@main
+struct OvertimeApp: App {
+    var body: some Scene {
+        WindowGroup { AttendanceHome() }
+    }
+}
+
+private struct AttendanceHome: View {
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var model = AttendanceModel()
+    @AppStorage("attendanceCutoff") private var cutoff = 17 * 60 + 30
+    @AppStorage("attendanceHaptics") private var haptics = true
+    @AppStorage("attendanceAppearance") private var appearance = "system"
+    @State private var tab = TabPage.today
+    @State private var selection: DaySelection?
+    @State private var editingDate: Date?
+    @State private var showingEditor = false
+    @State private var importing = false
+    @State private var exporting = false
+    @State private var document: AttendanceDocument?
+    @State private var exportType = UTType.json
+    @State private var exportName = "overtime_log"
+
+    var body: some View {
+        TabView(selection: $tab) {
+            Tab("今天", systemImage: "clock", value: TabPage.today) {
+                NavigationStack {
+                    TodayView(log: model.log, working: model.working, loaded: model.loaded,
+                              clockIn: { Task { await model.clockIn() } },
+                              add: { openEditor(.now) },
+                              details: { selection = DaySelection(key: WorkTime.day(.now)) })
+                }
+            }
+            Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
+                NavigationStack {
+                    RecordsView(log: model.log, details: { selection = DaySelection(key: $0) })
+                        .toolbar {
+                            Button("补录", systemImage: "plus") { openEditor(.now) }
+                                .disabled(!model.loaded)
+                        }
+                }
+            }
+            Tab("统计", systemImage: "chart.bar", value: TabPage.statistics) {
+                NavigationStack {
+                    StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff,
+                                   select: { selection = DaySelection(key: $0) },
+                                   loadYear: { await model.loadHolidays(for: $0) },
+                                   export: exportCSV)
+                }
+            }
+            Tab("设置", systemImage: "gearshape", value: TabPage.settings) {
+                NavigationStack { settings }
+            }
+        }
+        .tint(AttendanceStyle.tint)
+        .environment(\.calendar, WorkTime.calendar)
+        .environment(\.timeZone, WorkTime.zone)
+        .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
+        .task(id: phase) {
+            if phase == .active { await model.reload() }
+        }
+        .task(id: model.feedbackID) {
+            guard model.notice != nil else { return }
+            do {
+                try await Task.sleep(for: .seconds(5))
+                model.notice = nil
+            } catch { return }
+        }
+        .overlay(alignment: .top) {
+            if let notice = model.notice {
+                feedbackBanner(notice)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.notice)
+        .sensoryFeedback(trigger: model.feedbackID) { _, _ in haptics ? model.feedback : nil }
+        .sensoryFeedback(trigger: tab) { _, _ in haptics ? .selection : nil }
+        .sheet(item: $selection, onDismiss: presentPendingEditor) { day in
+            DayDetail(key: day.key, entries: model.log.entries(on: day.key), working: model.working,
+                      add: {
+                          editingDate = WorkTime.start(day.key) ?? .now
+                          selection = nil
+                      },
+                      remove: { date in Task { await model.remove(date) } })
+        }
+        .sheet(isPresented: $showingEditor, onDismiss: { editingDate = nil }) {
+            EntryEditor(date: editingDate ?? .now, working: model.working) { date in
+                Task {
+                    await model.add(date)
+                    if model.error == nil { showingEditor = false }
+                }
+            }
+        }
+        .alert("无法完成操作", isPresented: Binding(
+            get: { model.error != nil },
+            set: { if !$0 { model.error = nil } }
+        )) {
+            Button("好", role: .cancel) { model.error = nil }
+        } message: {
+            Text(model.error ?? "")
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            switch result {
+            case .success(let url): Task { await model.importBackup(url) }
+            case .failure(let error): model.error = error.localizedDescription
+            }
+        }
+        .fileExporter(isPresented: $exporting, document: document, contentType: exportType,
+                      defaultFilename: exportName) { result in
+            if case .failure(let error) = result { model.error = error.localizedDescription }
+        }
+    }
+
+    private var settings: some View {
+        Form {
+            Section("计算") {
+                DatePicker("工作日下班时间", selection: cutoffBinding, displayedComponents: .hourAndMinute)
+                LabeledContent("打卡时区", value: "北京时间")
+            }
+            Section("体验") {
+                Picker("外观", selection: $appearance) {
+                    Text("跟随系统").tag("system")
+                    Text("浅色").tag("light")
+                    Text("深色").tag("dark")
+                }
+                Toggle("App 内触感反馈", isOn: $haptics)
+            }
+            Section {
+                Button("导入 JSON 备份", systemImage: "square.and.arrow.down") { importing = true }
+                    .disabled(model.working)
+                Button("导出完整 JSON", systemImage: "square.and.arrow.up") {
+                    do { prepareExport(try model.log.encoded(), type: .json, name: "overtime_log") }
+                    catch { model.error = error.localizedDescription }
+                }
+                .disabled(!model.loaded)
+            } header: {
+                Text("备份")
+            } footer: {
+                Text("导入会合并记录。网页、安卓版和旧打卡快捷指令的 JSON 都可通过「文件」导入。")
+            }
+        }
+        .navigationTitle("设置")
+    }
+
+    private var cutoffBinding: Binding<Date> {
+        Binding {
+            WorkTime.calendar.startOfDay(for: .now).addingTimeInterval(Double(cutoff) * 60)
+        } set: { date in
+            let time = WorkTime.calendar.dateComponents([.hour, .minute], from: date)
+            cutoff = (time.hour ?? 17) * 60 + (time.minute ?? 30)
+        }
+    }
+
+    private func feedbackBanner(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Text(message).font(.subheadline.weight(.semibold))
+            if let time = model.undoTime {
+                Button("撤销") { Task { await model.remove(time) } }
+                    .font(.subheadline.weight(.semibold))
+            }
+            Button("关闭提示", systemImage: "xmark") { model.notice = nil }
+                .labelStyle(.iconOnly)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    private func openEditor(_ date: Date) {
+        editingDate = date
+        showingEditor = true
+    }
+
+    private func presentPendingEditor() {
+        if editingDate != nil { showingEditor = true }
+    }
+
+    private func prepareExport(_ data: Data, type: UTType, name: String) {
+        document = AttendanceDocument(data)
+        exportType = type
+        exportName = name
+        exporting = true
+    }
+
+    private func exportCSV(_ month: String, _ rows: [String]) {
+        let csv = (["日期,打卡次数,加班秒数"] + rows).joined(separator: "\r\n")
+        prepareExport(Data(("\u{FEFF}" + csv + "\r\n").utf8), type: .commaSeparatedText, name: "overtime-\(month)")
+    }
+}
+
+private enum TabPage: Hashable { case today, records, statistics, settings }
+private struct DaySelection: Identifiable {
+    let key: String
+    var id: String { key }
+}
+
+enum AttendanceStyle {
+    static let tint = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.57, green: 0.82, blue: 0.68, alpha: 1)
+            : UIColor(red: 0.15, green: 0.39, blue: 0.29, alpha: 1)
+    })
+
+    static let hero = LinearGradient(
+        colors: [Color(red: 0.11, green: 0.30, blue: 0.23), Color(red: 0.21, green: 0.43, blue: 0.32)],
+        startPoint: .topLeading, endPoint: .bottomTrailing
+    )
+}

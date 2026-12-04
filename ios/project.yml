@@ -1,0 +1,62 @@
+name: Overtime
+options:
+  developmentLanguage: zh-Hans
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    OVERTIME_APP_GROUP: group.com.nicexhz.overtime
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Overtime:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+      - Core
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nicexhz.overtime
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Shared/AppGroup.entitlements
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: 加班统计工具
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        OvertimeAppGroup: $(OVERTIME_APP_GROUP)
+        UILaunchScreen: {}
+    dependencies:
+      - target: OvertimeWidget
+        embed: true
+  OvertimeWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widget
+      - Shared
+      - Core
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nicexhz.overtime.widget
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: Shared/AppGroup.entitlements
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: 加班打卡
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        OvertimeAppGroup: $(OVERTIME_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+schemes:
+  Overtime:
+    build:
+      targets:
+        Overtime: all

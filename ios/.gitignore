@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+Overtime.xcodeproj/
+App/Info.plist
+Widget/Info.plist
+*.ipa
