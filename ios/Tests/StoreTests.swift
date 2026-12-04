@@ -99,6 +99,86 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), corruptData)
     }
 
+    func testClockInJustBeforeRoundedMidnightRemainsReadable() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AttendanceStore(directory: dir)
+        let midnight = try XCTUnwrap(WorkTime.start("2026-12-05"))
+        XCTAssertTrue(try store.clockIn(at: midnight.addingTimeInterval(-0.00025)))
+        let log = try store.load()
+        XCTAssertEqual(log.entries(on: "2026-12-05"), [midnight])
+        XCTAssertTrue(log.entries(on: "2026-12-04").isEmpty)
+    }
+
+    func testRecoverPriorVersionMidnightRecordFromLocalStoreOnly() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AttendanceStore(directory: dir)
+        let midnight = try XCTUnwrap(WorkTime.start("2026-12-05"))
+        let value = WorkTime.milliseconds(midnight)
+        let data = Data(#"{"2026-12-04":{"entries":[\#(value)],"note":"保留"},"2026-12-05":{"entries":[\#(value)]}}"#.utf8)
+        XCTAssertThrowsError(try AttendanceLog(data: data))
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try data.write(to: dir.appendingPathComponent("attendance.json"))
+        let recovered = try store.load()
+        XCTAssertEqual(recovered.entries(on: "2026-12-05"), [midnight, midnight])
+        XCTAssertTrue(String(decoding: try recovered.encoded(), as: UTF8.self).contains("保留"))
+        XCTAssertEqual(try AttendanceLog(data: recovered.encoded()), recovered)
+    }
+
+    func testHolidayNoticeRejectsUnpublishedEmptyYearAndMalformedDates() throws {
+        XCTAssertNil(HolidayNotice(data: Data(#"{"year":2027,"days":[]}"#.utf8), year: 2027))
+        XCTAssertNil(HolidayNotice(data: Data(#"{"year":2027,"days":[{"date":"2027-02-30","isOffDay":true}]}"#.utf8), year: 2027))
+    }
+
+    func testFollowingNoticeOnlyOverlaysRelevantDecemberDays() throws {
+        let current = try XCTUnwrap(HolidayNotice(data: Data(#"{"year":2026,"days":[{"date":"2026-12-31","isOffDay":false},{"date":"2026-10-01","isOffDay":true}]}"#.utf8), year: 2026))
+        let next = try XCTUnwrap(HolidayNotice(data: Data(#"{"year":2027,"days":[{"date":"2026-12-31","isOffDay":true},{"date":"2027-01-01","isOffDay":true}]}"#.utf8), year: 2027))
+        XCTAssertEqual(current.overrides(following: next), ["2026-10-01": true, "2026-12-31": true])
+        XCTAssertEqual(next.overrides(following: nil), ["2027-01-01": true])
+    }
+
+    func testBackupRejectsInvalidTimezoneOffsets() {
+        for offset in ["+08:99", "+24:00", "-08:75"] {
+            let data = Data(#"{"2026-12-04":{"entries":"2026-12-04T12:00:00\#(offset)"}}"#.utf8)
+            XCTAssertThrowsError(try AttendanceLog(data: data))
+        }
+    }
+
+    func testOldestAcceptedISOTimestampCanRoundTripThroughBackup() throws {
+        let data = Data(#"{"0001-01-01":{"entries":"0001-01-01T00:00:00+08:00"}}"#.utf8)
+        let log = try AttendanceLog(data: data)
+        XCTAssertEqual(try AttendanceLog(data: log.encoded()), log)
+    }
+
+    func testHistoricalShanghaiCutoffFollowsLocalWallClockAcrossDST() throws {
+        for key in ["1991-04-14", "1991-09-15"] {
+            let offset = key == "1991-04-14" ? "+09:00" : "+08:00"
+            let data = Data(#"{"\#(key)":{"entries":"\#(key)T18:30:00\#(offset)"}}"#.utf8)
+            let log = try AttendanceLog(data: data)
+            XCTAssertEqual(log.overtime(on: key, cutoff: 17 * 60 + 30, holiday: false), 3600)
+        }
+    }
+
+    func testMigrationDoesNotReinstatePunchesDeletedFromSharedStore() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let local = AttendanceStore(directory: dir.appendingPathComponent("local"))
+        let shared = AttendanceStore(directory: dir.appendingPathComponent("group"))
+        let time = try XCTUnwrap(WorkTime.start("2026-12-04"))
+        XCTAssertTrue(try local.clockIn(at: time))
+        try local.migrateRecords(into: shared)
+        XCTAssertTrue(try shared.load().contains(time))
+        XCTAssertTrue(try shared.remove(time).changed)
+        try local.migrateRecords(into: shared)
+        XCTAssertFalse(try shared.load().contains(time))
+        let fallback = time.addingTimeInterval(60)
+        XCTAssertTrue(try local.clockIn(at: fallback))
+        try local.migrateRecords(into: shared)
+        XCTAssertTrue(try shared.load().contains(fallback))
+        XCTAssertFalse(try shared.load().contains(time))
+    }
+
     func testHolidayOverrideAndWorkdayCutoff() throws {
         let raw = Data(#"{"2026-12-04":{"entries":["2026-12-04T09:00:00+08:00","2026-12-04T18:30:00+08:00"]}}"#.utf8)
         let log = try AttendanceLog(data: raw)

@@ -19,9 +19,15 @@ enum SharedAttendance {
     static func store(requireGroup: Bool) throws -> AttendanceStore {
         if let groupIdentifier,
            let groupDirectory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier) {
-            return AttendanceStore(directory: groupDirectory.appendingPathComponent("Attendance", isDirectory: true))
+            let shared = AttendanceStore(directory: groupDirectory.appendingPathComponent("Attendance", isDirectory: true))
+            if !requireGroup { try privateStore().migrateRecords(into: shared) }
+            return shared
         }
         guard !requireGroup else { throw AttendanceError.unavailable }
+        return try privateStore()
+    }
+
+    private static func privateStore() throws -> AttendanceStore {
         let local = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                 appropriateFor: nil, create: true)
         return AttendanceStore(directory: local.appendingPathComponent("Attendance", isDirectory: true))
@@ -45,7 +51,8 @@ struct RecordClockInIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let now = Date.now
         if try SharedAttendance.clockIn(at: now, requireGroup: false) {
-            return .result(dialog: "已打卡，\(WorkTime.time(now))。")
+            let recordedTime = WorkTime.date(WorkTime.milliseconds(now))
+            return .result(dialog: "已打卡，\(WorkTime.time(recordedTime))。")
         }
         return .result(dialog: "刚刚已经打卡。")
     }

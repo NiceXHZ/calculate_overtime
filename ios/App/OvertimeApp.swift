@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import Combine
 import UniformTypeIdentifiers
 
 @main
@@ -12,6 +14,8 @@ private struct AttendanceHome: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model = AttendanceModel()
+    @State private var today = Date.now
+    @State private var significantTimeRevision = 0
     @AppStorage("attendanceCutoff") private var cutoff = 17 * 60 + 30
     @AppStorage("attendanceHaptics") private var haptics = true
     @AppStorage("attendanceAppearance") private var appearance = "system"
@@ -26,13 +30,14 @@ private struct AttendanceHome: View {
     @State private var exportName = "overtime_log"
 
     var body: some View {
+        let day = WorkTime.day(today)
         TabView(selection: $tab) {
             Tab("今天", systemImage: "clock", value: TabPage.today) {
                 NavigationStack {
-                    TodayView(log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
+                    TodayView(today: today, log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
                               clockIn: { Task { await model.clockIn() } },
                               add: { openEditor(.now) },
-                              details: { selection = DaySelection(key: WorkTime.day(.now)) },
+                              details: { selection = DaySelection(key: day) },
                               loadYear: { await model.loadHolidays(for: $0) })
                 }
             }
@@ -41,7 +46,7 @@ private struct AttendanceHome: View {
                     RecordsView(log: model.log, details: { selection = DaySelection(key: $0) })
                         .toolbar {
                             Button("补录", systemImage: "plus") { openEditor(.now) }
-                                .disabled(!model.loaded)
+                                .disabled(!model.loaded || model.working)
                         }
                 }
             }
@@ -62,7 +67,17 @@ private struct AttendanceHome: View {
         .environment(\.timeZone, WorkTime.zone)
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         .task(id: phase) {
-            if phase == .active { await model.reload() }
+            guard phase == .active else { return }
+            await model.reload()
+            await model.loadHolidays(for: String(WorkTime.day(.now).prefix(4)))
+        }
+        .task(id: DayClockKey(phase: phase, revision: significantTimeRevision)) {
+            guard phase == .active else { return }
+            await followBeijingDay()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            today = .now
+            significantTimeRevision += 1
         }
         .task(id: model.feedbackID) {
             guard model.notice != nil else { return }
@@ -96,8 +111,7 @@ private struct AttendanceHome: View {
         .sheet(isPresented: $showingEditor, onDismiss: { editingDate = nil }) {
             EntryEditor(date: editingDate ?? .now, working: model.working) { date in
                 Task {
-                    await model.add(date)
-                    if model.error == nil { showingEditor = false }
+                    if await model.add(date) { showingEditor = false }
                 }
             }
         }
@@ -147,10 +161,13 @@ private struct AttendanceHome: View {
                 Button("导入 JSON 备份", systemImage: "square.and.arrow.down") { importing = true }
                     .disabled(model.working)
                 Button("导出完整 JSON", systemImage: "square.and.arrow.up") {
-                    do { prepareExport(try model.log.encoded(), type: .json, name: "overtime_log") }
-                    catch { model.error = error.localizedDescription }
+                    Task {
+                        if let data = await model.exportBackup() {
+                            prepareExport(data, type: .json, name: "overtime_log")
+                        }
+                    }
                 }
-                .disabled(!model.loaded)
+                .disabled(!model.loaded || model.working)
             } header: {
                 Text("备份")
             } footer: {
@@ -174,8 +191,9 @@ private struct AttendanceHome: View {
     private func feedbackBanner(_ message: String) -> some View {
         HStack(spacing: 10) {
             Text(message).font(.subheadline.weight(.semibold))
-            if let time = model.undoTime {
-                Button("撤销") { Task { await model.remove(time) } }
+            if model.undoTime != nil {
+                Button("撤销") { Task { await model.undoClockIn() } }
+                    .disabled(model.working)
                     .font(.subheadline.weight(.semibold))
             }
             Button("关闭提示", systemImage: "xmark") { model.notice = nil }
@@ -184,6 +202,17 @@ private struct AttendanceHome: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    private func followBeijingDay() async {
+        let calendar = WorkTime.calendar
+        while !Task.isCancelled {
+            let now = Date.now
+            today = now
+            guard let end = calendar.dateInterval(of: .day, for: now)?.end else { return }
+            do { try await Task.sleep(for: .seconds(max(1, end.timeIntervalSince(now)))) }
+            catch { return }
+        }
     }
 
     private func openEditor(_ date: Date) {
@@ -206,6 +235,11 @@ private struct AttendanceHome: View {
         let csv = (["日期,打卡次数,加班秒数"] + rows).joined(separator: "\r\n")
         prepareExport(Data(("\u{FEFF}" + csv + "\r\n").utf8), type: .commaSeparatedText, name: "overtime-\(month)")
     }
+}
+
+private struct DayClockKey: Equatable {
+    let phase: ScenePhase
+    let revision: Int
 }
 
 private enum TabPage: Hashable { case today, records, statistics, settings }

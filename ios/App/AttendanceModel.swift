@@ -12,10 +12,12 @@ final class AttendanceModel {
     private(set) var feedbackID = 0
     private(set) var feedback: SensoryFeedback = .success
     private(set) var undoTime: Date?
+    private var undoUntil = Date.distantPast
     var notice: String?
     var error: String?
 
-    private var holidayYears: Set<String> = []
+    private var holidaysLoading: Set<Int> = []
+    private var holidayRetryAfter: [Int: Date] = [:]
     private var loadGeneration = 0
 
     func reload() async {
@@ -33,6 +35,7 @@ final class AttendanceModel {
             loaded = true
         } catch {
             guard generation == loadGeneration else { return }
+            loaded = false
             self.error = error.localizedDescription
         }
     }
@@ -43,19 +46,47 @@ final class AttendanceModel {
             let didClockIn = try SharedAttendance.clockIn(at: now, requireGroup: false)
             return didClockIn ? WorkTime.date(WorkTime.milliseconds(now)) : nil
         } apply: { time in
-            undoTime = time
+            if let time {
+                undoTime = time
+                undoUntil = Date.now.addingTimeInterval(5)
+            } else if undoUntil <= .now {
+                undoTime = nil
+            }
             report(time.map { "已打卡 · \(WorkTime.time($0))" } ?? "刚刚已经打卡",
                    feedback: time == nil ? .warning : .success)
         }
     }
 
-    func add(_ date: Date) async {
+    func add(_ date: Date) async -> Bool {
         await change {
             try SharedAttendance.store(requireGroup: false).add(date)
             SharedAttendance.refreshWidgets()
         } apply: { _ in
             undoTime = nil
             report("已补录 · \(WorkTime.time(date))", feedback: .success)
+        }
+    }
+
+    func undoClockIn() async {
+        guard let time = undoTime, undoUntil > .now else {
+            undoTime = nil
+            report("撤销时间已过", feedback: .warning)
+            return
+        }
+        await remove(time)
+    }
+
+    func exportBackup() async -> Data? {
+        guard !working else { return nil }
+        working = true
+        defer { working = false }
+        do {
+            return try await Task.detached {
+                try SharedAttendance.store(requireGroup: false).load().encoded()
+            }.value
+        } catch {
+            self.error = error.localizedDescription
+            return nil
         }
     }
 
@@ -87,20 +118,32 @@ final class AttendanceModel {
     }
 
     func loadHolidays(for year: String) async {
-        guard holidayYears.insert(year).inserted else { return }
-        let overrides = await Task.detached { HolidayData.bundledOrCached(year: year) }.value
-        holidays.merge(overrides) { _, updated in updated }
-        if let updated = await Task.detached(operation: { await HolidayData.refresh(year: year) }).value {
-            holidays.merge(updated) { _, refreshed in refreshed }
+        guard let number = Int(year), (1...9998).contains(number),
+              holidayRetryAfter[number, default: .distantPast] <= .now,
+              holidaysLoading.insert(number).inserted else { return }
+        defer {
+            holidaysLoading.remove(number)
+            holidayRetryAfter[number] = Date.now.addingTimeInterval(300)
+        }
+        if let cached = await Task.detached(operation: { HolidayData.overrides(year: number) }).value {
+            replaceHolidayOverrides(cached, for: year)
+        }
+        if let updated = await Task.detached(operation: { await HolidayData.refresh(year: number) }).value {
+            replaceHolidayOverrides(updated, for: year)
         }
     }
 
+    private func replaceHolidayOverrides(_ overrides: [String: Bool], for year: String) {
+        holidays = holidays.filter { !$0.key.hasPrefix(year + "-") }.merging(overrides) { _, updated in updated }
+    }
+
+    @discardableResult
     private func change<Result: Sendable>(
         refresh: Bool = true,
         _ operation: @escaping @Sendable () throws -> Result,
         apply: (Result) -> Void
-    ) async {
-        guard !working else { return }
+    ) async -> Bool {
+        guard !working else { return false }
         working = true
         loadGeneration += 1
         defer { working = false }
@@ -108,10 +151,12 @@ final class AttendanceModel {
             let result = try await Task.detached(operation: operation).value
             if refresh { await readSnapshot() }
             apply(result)
+            return true
         } catch {
             self.error = error.localizedDescription
             feedback = .error
             feedbackID += 1
+            return false
         }
     }
 
@@ -123,48 +168,53 @@ final class AttendanceModel {
     }
 }
 
-private struct HolidayData: Decodable {
-    struct Day: Decodable {
-        let date: String
-        let isOffDay: Bool
+private enum HolidayData {
+    static func overrides(year: Int) -> [String: Bool]? {
+        notice(year: year)?.overrides(following: notice(year: year + 1))
     }
 
-    let year: Int
-    let days: [Day]
-
-    static func bundledOrCached(year: String) -> [String: Bool] {
-        for url in [cacheURL(year), Bundle.main.url(forResource: "holidays-\(year)", withExtension: "json")] {
-            if let url, let data = try? Data(contentsOf: url), let decoded = decode(data, year: year) {
-                return decoded
-            }
-        }
-        return [:]
+    static func refresh(year: Int) async -> [String: Bool]? {
+        async let own = refreshedNotice(year: year)
+        async let following = refreshedNotice(year: year + 1)
+        let (current, next) = await (own, following)
+        return current?.overrides(following: next)
     }
 
-    static func refresh(year: String) async -> [String: Bool]? {
-        guard let path = cacheURL(year),
-              let url = URL(string: "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/\(year).json") else { return nil }
-        let values = try? path.resourceValues(forKeys: [.contentModificationDateKey])
-        if let modified = values?.contentModificationDate, Date.now.timeIntervalSince(modified) < 7 * 86_400 {
-            return nil
+    private static func notice(year: Int, at url: URL?) -> HolidayNotice? {
+        guard let url, let data = try? Data(contentsOf: url), data.count <= 262_144 else { return nil }
+        return HolidayNotice(data: data, year: year)
+    }
+
+    private static func notice(year: Int) -> HolidayNotice? {
+        notice(year: year, at: cacheURL(year))
+            ?? notice(year: year, at: Bundle.main.url(forResource: "holidays-\(year)", withExtension: "json"))
+    }
+
+    private static func refreshedNotice(year: Int) async -> HolidayNotice? {
+        guard let path = cacheURL(year) else { return notice(year: year) }
+        if let cached = notice(year: year, at: path),
+           let modified = try? path.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+           (0..<(7 * 86_400)).contains(Date.now.timeIntervalSince(modified)) {
+            return cached
         }
-        do {
-            let request = URLRequest(url: url, timeoutInterval: 10)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200, let decoded = decode(data, year: year) else { return nil }
+        let sources = [
+            "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/\(year).json",
+            "https://raw.githubusercontent.com/NateScarlet/holiday-cn/master/\(year).json"
+        ]
+        for source in sources {
+            guard let url = URL(string: source) else { continue }
+            let request = URLRequest(url: url, timeoutInterval: 6)
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 262_144,
+                  let valid = HolidayNotice(data: data, year: year) else { continue }
             try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: path, options: .atomic)
-            return decoded
-        } catch { return nil }
+            return valid
+        }
+        return notice(year: year)
     }
 
-    private static func decode(_ data: Data, year: String) -> [String: Bool]? {
-        guard let result = try? JSONDecoder().decode(Self.self, from: data), String(result.year) == year else { return nil }
-        return Dictionary(result.days.filter { WorkTime.start($0.date) != nil }.map { ($0.date, $0.isOffDay) },
-                          uniquingKeysWith: { _, last in last })
-    }
-
-    private static func cacheURL(_ year: String) -> URL? {
+    private static func cacheURL(_ year: Int) -> URL? {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appendingPathComponent("Holidays", isDirectory: true)
             .appendingPathComponent("\(year).json")

@@ -56,6 +56,12 @@ enum WorkTime {
         return String(format: "%02d:%02d", parts.hour!, parts.minute!)
     }
 
+    static func detailTime(_ date: Date) -> String {
+        let timeWithSeconds = time(date, includesSeconds: true)
+        let fraction = (milliseconds(date) % 1000 + 1000) % 1000
+        return fraction == 0 ? timeWithSeconds : timeWithSeconds + String(format: ".%03lld", fraction)
+    }
+
     static func duration(_ seconds: Int) -> String {
         let minutes = seconds / 60
         return minutes < 60 ? "\(minutes) 分钟" : "\(minutes / 60) 小时 \(minutes % 60) 分"
@@ -118,7 +124,7 @@ struct AttendanceLog: Equatable, Sendable {
 
     init() {}
 
-    init(data: Data) throws {
+    init(data: Data, repairRoundedMidnight: Bool = false) throws {
         guard data.count <= Self.maxBytes else { throw AttendanceError.tooLarge }
         guard let raw = try? JSONDecoder().decode([String: [String: JSONValue]].self, from: data) else {
             throw AttendanceError.invalidBackup
@@ -127,19 +133,20 @@ struct AttendanceLog: Equatable, Sendable {
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions.insert(.withFractionalSeconds)
 
+        var relocated: [String: [Int64]] = [:]
         for (key, var fields) in raw {
-            guard WorkTime.start(key) != nil, let entries = fields.removeValue(forKey: "entries") else {
+            guard let start = WorkTime.start(key), let entries = fields.removeValue(forKey: "entries") else {
                 throw AttendanceError.invalidBackup
             }
             let values: [JSONValue]
             if case .array(let array) = entries { values = array } else { values = [entries] }
-            let times = try values.map { value -> Int64 in
+            let times = try values.compactMap { value -> Int64? in
                 let milliseconds: Int64
                 switch value {
-                case .integer(let number) where (-62_135_596_800_000...253_402_300_799_999).contains(number):
+                case .integer(let number) where (-8_640_000_000_000_000...8_640_000_000_000_000).contains(number):
                     milliseconds = number
                 case .string(let string):
-                    let pattern = #"^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$"#
+                    let pattern = #"^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,3})?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$"#
                     guard string.range(of: pattern, options: .regularExpression) != nil,
                           WorkTime.start(String(string.prefix(10))) != nil,
                           let date = fractional.date(from: string) ?? standard.date(from: string) else {
@@ -148,10 +155,24 @@ struct AttendanceLog: Equatable, Sendable {
                     milliseconds = WorkTime.milliseconds(date)
                 default: throw AttendanceError.invalidBackup
                 }
-                guard WorkTime.day(WorkTime.date(milliseconds)) == key else { throw AttendanceError.invalidBackup }
-                return milliseconds
+                let date = WorkTime.date(milliseconds)
+                let actualDay = WorkTime.day(date)
+                if actualDay == key { return milliseconds }
+                if repairRoundedMidnight, case .integer = value,
+                   date == WorkTime.calendar.date(byAdding: .day, value: 1, to: start) {
+                    // Earlier iOS builds could round the final fraction of this day up to midnight.
+                    relocated[actualDay, default: []].append(milliseconds)
+                    return nil
+                }
+                throw AttendanceError.invalidBackup
             }
             days[key] = Day(times: times.sorted(), fields: fields)
+        }
+        for (key, times) in relocated {
+            var day = days[key] ?? Day()
+            day.times.append(contentsOf: times)
+            day.times.sort()
+            days[key] = day
         }
     }
 
@@ -171,6 +192,19 @@ struct AttendanceLog: Equatable, Sendable {
     }
 
     func entryCount(on key: String) -> Int { days[key]?.times.count ?? 0 }
+
+    func contains(_ date: Date) -> Bool {
+        let time = WorkTime.milliseconds(date)
+        return days[WorkTime.day(WorkTime.date(time))]?.times.contains(time) ?? false
+    }
+
+    func hasRecentPunch(near time: Date) -> Bool {
+        let nearbyDays = Set([-3.0, 0, 3].map { WorkTime.day(time.addingTimeInterval($0)) })
+        let milliseconds = WorkTime.milliseconds(time)
+        return nearbyDays.contains { key in
+            days[key]?.times.contains { abs(milliseconds - $0) < 3000 } ?? false
+        }
+    }
 
     func encoded() throws -> Data {
         let encoder = JSONEncoder()
@@ -201,8 +235,8 @@ struct AttendanceLog: Equatable, Sendable {
     }
 
     mutating func insert(_ date: Date) throws {
-        let key = WorkTime.day(date)
         let time = WorkTime.milliseconds(date)
+        let key = WorkTime.day(WorkTime.date(time))
         var day = days[key] ?? Day()
         guard !day.times.contains(time) else { throw AttendanceError.invalidChange }
         day.times.append(time)
@@ -211,8 +245,9 @@ struct AttendanceLog: Equatable, Sendable {
     }
 
     mutating func remove(_ date: Date) -> Bool {
-        let key = WorkTime.day(date)
-        guard var day = days[key], let index = day.times.lastIndex(of: WorkTime.milliseconds(date)) else { return false }
+        let time = WorkTime.milliseconds(date)
+        let key = WorkTime.day(WorkTime.date(time))
+        guard var day = days[key], let index = day.times.lastIndex(of: time) else { return false }
         day.times.remove(at: index)
         days[key] = day
         return true
@@ -226,8 +261,10 @@ struct AttendanceLog: Equatable, Sendable {
             guard times.count > 1, let first = times.first else { return 0 }
             return Int((last - first) / 1000)
         }
-        let end = WorkTime.milliseconds(start) + Int64(cutoff) * 60_000
-        return max(0, Int((last - end) / 1000))
+        let minuteOfDay = min(max(cutoff, 0), 1439)
+        guard let cutoffDate = WorkTime.calendar.date(bySettingHour: minuteOfDay / 60, minute: minuteOfDay % 60,
+                                                      second: 0, of: start) else { return 0 }
+        return max(0, Int((last - WorkTime.milliseconds(cutoffDate)) / 1000))
     }
 }
 
@@ -263,6 +300,18 @@ struct AttendanceStore: Sendable {
         }
     }
 
+    func migrateRecords(into shared: AttendanceStore) throws {
+        guard directory.standardizedFileURL != shared.directory.standardizedFileURL,
+              FileManager.default.fileExists(atPath: file.path) else { return }
+        try locked {
+            guard FileManager.default.fileExists(atPath: file.path) else { return }
+            let data = try read().encoded()
+            try shared.merge(data)
+            try data.write(to: directory.appendingPathComponent("attendance-migrated.json"), options: .atomic)
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
     private var widgetFeedbackFile: URL { directory.appendingPathComponent("widget-feedback.json") }
 
     func widgetSnapshot() throws -> (log: AttendanceLog?, feedback: WidgetClockFeedback?) {
@@ -283,17 +332,13 @@ struct AttendanceStore: Sendable {
             } catch {
                 kind = .failed
             }
-            let feedback = WidgetClockFeedback(kind: kind, time: time)
+            let feedback = WidgetClockFeedback(kind: kind, time: WorkTime.date(WorkTime.milliseconds(time)))
             try JSONEncoder().encode(feedback).write(to: widgetFeedbackFile, options: .atomic)
         }
     }
 
     private static func insertClockIn(at now: Date, in log: inout AttendanceLog) throws -> Bool {
-        let nearbyDays = Set([-3.0, 0, 3].map { WorkTime.day(now.addingTimeInterval($0)) })
-        let milliseconds = WorkTime.milliseconds(now)
-        guard !nearbyDays.contains(where: { key in
-            log.entries(on: key).contains { abs(milliseconds - WorkTime.milliseconds($0)) < 3000 }
-        }) else { return false }
+        guard !log.hasRecentPunch(near: now) else { return false }
         try log.insert(now)
         return true
     }
@@ -308,7 +353,7 @@ struct AttendanceStore: Sendable {
     }
 
     private func read() throws -> AttendanceLog {
-        do { return try AttendanceLog(data: Data(contentsOf: file)) }
+        do { return try AttendanceLog(data: Data(contentsOf: file), repairRoundedMidnight: true) }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return AttendanceLog() }
     }
 

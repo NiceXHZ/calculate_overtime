@@ -53,38 +53,47 @@ private struct ClockProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (ClockEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : currentEntry())
+        completion(context.isPreview ? placeholder(in: context) : currentSnapshot().entry)
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ClockEntry>) -> Void) {
-        let entry = currentEntry()
-        let calendar = WorkTime.calendar
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: entry.date))!
-        guard entry.available else {
+        let snapshot = currentSnapshot()
+        let entry = snapshot.entry
+        guard let log = snapshot.log else {
             completion(Timeline(entries: [entry], policy: .after(entry.date.addingTimeInterval(300))))
             return
         }
+        let tomorrow = WorkTime.calendar.dateInterval(of: .day, for: entry.date)!.end
+        var entries = [entry]
         if let feedback = entry.feedback {
             let expiry = feedback.time.addingTimeInterval(Self.feedbackLifetime)
-            let cleared = ClockEntry(date: expiry, summary: entry.summary)
-            completion(Timeline(entries: expiry < tomorrow ? [entry, cleared] : [entry], policy: .after(tomorrow)))
-        } else {
-            completion(Timeline(entries: [entry], policy: .after(tomorrow)))
+            if expiry < tomorrow {
+                entries.append(ClockEntry(date: expiry, summary: entry.summary))
+            }
         }
+        entries.append(ClockEntry(date: tomorrow, summary: ClockSummary(log: log, date: tomorrow)))
+        completion(Timeline(entries: entries, policy: .after(tomorrow)))
     }
 
-    private func currentEntry() -> ClockEntry {
+    private func currentSnapshot() -> (entry: ClockEntry, log: AttendanceLog?) {
         guard let store = try? SharedAttendance.store(requireGroup: true),
               let snapshot = try? store.widgetSnapshot() else {
-            return ClockEntry(date: .now, summary: nil)
+            return (ClockEntry(date: .now, summary: nil), nil)
         }
         let now = Date.now
-        let feedback = snapshot.feedback.flatMap { feedback in
+        let feedback = snapshot.feedback.flatMap { feedback -> WidgetClockFeedback? in
             let age = now.timeIntervalSince(feedback.time)
-            return (0..<Self.feedbackLifetime).contains(age) ? feedback : nil
+            guard (0..<Self.feedbackLifetime).contains(age) else { return nil }
+            switch feedback.kind {
+            case .recorded: return snapshot.log?.contains(feedback.time) == true ? feedback : nil
+            case .duplicate: return snapshot.log?.hasRecentPunch(near: feedback.time) == true ? feedback : nil
+            case .failed: return feedback
+            }
         }
-        return ClockEntry(date: now, summary: snapshot.log.map { ClockSummary(log: $0, date: now) }, feedback: feedback)
+        let summary = snapshot.log.map { ClockSummary(log: $0, date: now) }
+        return (ClockEntry(date: now, summary: summary, feedback: feedback), snapshot.log)
     }
+
 }
 
 private struct ClockWidgetView: View {

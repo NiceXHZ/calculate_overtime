@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TodayView: View {
+    let today: Date
     let log: AttendanceLog
     let holidays: [String: Bool]
     let cutoff: Int
@@ -13,11 +14,11 @@ struct TodayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let day = WorkTime.day(.now)
+        let day = WorkTime.day(today)
         let entries = log.rows(on: day)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                AttendanceHeading(title: "今日", accent: "打卡", detail: attendanceDate(.now, template: "MMMMdEEEE"))
+                AttendanceHeading(title: "今日", accent: "打卡", detail: attendanceDate(today, template: "MMMMdEEEE"))
                 AttendanceCard(highlighted: true) {
                     VStack(alignment: .leading, spacing: 14) {
                         Label("最近打卡", systemImage: "clock")
@@ -61,7 +62,7 @@ struct TodayView: View {
 
     private func dayOverview(_ day: String, count: Int) -> some View {
         let holiday = holidays[day]
-        let off = holiday ?? [1, 7].contains(WorkTime.calendar.component(.weekday, from: .now))
+        let off = holiday ?? [1, 7].contains(WorkTime.calendar.component(.weekday, from: today))
         let cutoffTime = String(format: "%02d:%02d", cutoff / 60, cutoff % 60)
         let seconds = log.overtime(on: day, cutoff: cutoff, holiday: holiday)
         let rule = off ? "按首末两次打卡计算" : "\(cutoffTime) 后计入加班"
@@ -181,7 +182,10 @@ struct RecordsView: View {
         let days = log.dates.reversed().filter { log.entryCount(on: $0) > 0 }
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = days.filter { key in
-            search.isEmpty || key.contains(search) || (WorkTime.start(key).map { attendanceDate($0, template: "yyyyMMMMdEEEE") } ?? "").contains(search)
+            if search.isEmpty || key.contains(search) { return true }
+            guard let date = WorkTime.start(key) else { return false }
+            return attendanceDate(date, template: "MMMMdEEE").contains(search)
+                || attendanceDate(date, template: "yyyyMMMMdEEEE").contains(search)
         }
         let grouped = Dictionary(grouping: matches) { String($0.prefix(7)) }
         ScrollView {
@@ -299,7 +303,7 @@ struct DayDetail: View {
                         LabeledContent {
                             if count > 1 { Text("\(count) 笔").foregroundStyle(AttendanceStyle.muted) }
                         } label: {
-                            Label(WorkTime.time(date, includesSeconds: true), systemImage: "clock")
+                            Label(WorkTime.detailTime(date), systemImage: "clock")
                                 .monospacedDigit()
                         }
                         .swipeActions(allowsFullSwipe: false) {
@@ -329,7 +333,7 @@ struct DayDetail: View {
                 get: { removing != nil },
                 set: { if !$0 { removing = nil } }
             ), titleVisibility: .visible, presenting: removing) { date in
-                Button("删除 \(WorkTime.time(date, includesSeconds: true)) 的一笔打卡", role: .destructive) {
+                Button("删除 \(WorkTime.detailTime(date)) 的一笔打卡", role: .destructive) {
                     remove(date)
                 }
             }
@@ -349,12 +353,13 @@ struct EntryEditor: View {
                 DatePicker("打卡日期", selection: $date, in: ...Date.now, displayedComponents: .date)
                 DatePicker("打卡时间", selection: $date, in: ...Date.now, displayedComponents: .hourAndMinute)
             }
+            .disabled(working)
             .scrollContentBackground(.hidden)
             .background { AttendanceBackdrop() }
             .navigationTitle("补录打卡")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(working) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         if let minute = WorkTime.calendar.dateInterval(of: .minute, for: date)?.start {
@@ -365,6 +370,7 @@ struct EntryEditor: View {
                 }
             }
         }
+        .interactiveDismissDisabled(working)
     }
 }
 
