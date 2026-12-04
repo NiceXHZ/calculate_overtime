@@ -95,9 +95,14 @@ final class AttendanceModel {
                 try SharedAttendance.store(requireGroup: false).load().encoded()
             }.value
         } catch {
-            self.error = error.localizedDescription
+            reportFileError(error)
             return nil
         }
+    }
+
+    func reportFileError(_ error: Error) {
+        guard (error as? CocoaError)?.code != .userCancelled else { return }
+        reportFailure(error)
     }
 
     func remove(_ date: Date) async {
@@ -172,11 +177,15 @@ final class AttendanceModel {
             apply(result.changed)
             return true
         } catch {
-            self.error = error.localizedDescription
-            feedback = .error
-            feedbackID += 1
+            reportFailure(error)
             return false
         }
+    }
+
+    private func reportFailure(_ error: Error) {
+        self.error = error.localizedDescription
+        feedback = .error
+        feedbackID += 1
     }
 
     private func report(_ message: String, feedback: SensoryFeedback) {

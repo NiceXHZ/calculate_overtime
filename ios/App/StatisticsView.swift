@@ -11,7 +11,6 @@ struct StatisticsView: View {
     let export: (String, [String]) -> Void
     let share: (MonthlyReport, ColorScheme) -> Void
 
-    @AppStorage("attendanceHaptics") private var haptics = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @State private var month = WorkTime.calendar.dateInterval(of: .month, for: .now)!.start
@@ -59,7 +58,7 @@ struct StatisticsView: View {
                 }
             }
         }
-        .sensoryFeedback(trigger: month) { _, _ in haptics ? .selection : nil }
+        .attendanceFeedback(.selection, trigger: month)
     }
 
     private var reportContent: some View {
@@ -258,7 +257,7 @@ struct MonthlyReportContent: View {
 
     private func calendarCell(_ day: MonthlyReport.Day) -> some View {
         let level = day.heatLevel
-        let ink = level == 4 ? AttendanceStyle.heatDeepInk : level == 3 ? AttendanceStyle.heatDarkInk : AttendanceStyle.ink
+        let ink = calendarInk(for: level)
         let spokenDate = day.isToday ? "今天，\(day.key)" : day.key
         return VStack(alignment: .leading, spacing: 3) {
             Text("\(day.number)").font(.attendanceNumber(.footnote, weight: .semibold))
@@ -273,11 +272,25 @@ struct MonthlyReportContent: View {
         .background(AttendanceStyle.heat[level], in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             if day.isToday {
-                RoundedRectangle(cornerRadius: 8).strokeBorder(ink, lineWidth: 1.5)
+                todayOutline(ink, cornerRadius: 8)
             }
         }
         .contentShape(Rectangle())
         .accessibilityLabel("\(spokenDate)，\(day.punches) 次打卡，加班 \(WorkTime.duration(day.overtimeSeconds))")
+    }
+
+    private func calendarInk(for level: Int) -> Color {
+        switch level {
+        case 4: AttendanceStyle.heatDeepInk
+        case 3: AttendanceStyle.heatDarkInk
+        default: AttendanceStyle.ink
+        }
+    }
+
+    private func todayOutline(_ ink: Color, cornerRadius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .strokeBorder(ink, lineWidth: 1.5)
+            .allowsHitTesting(false)
     }
 
     private var monthlyGlance: some View {
@@ -464,9 +477,16 @@ struct MonthlyReportContent: View {
                     }
                 }
             }
-            if report.days.contains(where: \.isToday) {
-                Label(select != nil ? "边框标记今天，点日期查看打卡" : "边框标记今天", systemImage: "square.dashed")
-                    .font(.caption)
+            if let today = report.days.first(where: \.isToday) {
+                Label {
+                    Text(select != nil ? "实线边框标记今天，点日期查看打卡" : "实线边框标记今天")
+                } icon: {
+                    todayOutline(calendarInk(for: today.heatLevel), cornerRadius: 3)
+                        .background(AttendanceStyle.heat[today.heatLevel], in: RoundedRectangle(cornerRadius: 3))
+                        .frame(width: 12, height: 12)
+                        .accessibilityHidden(true)
+                }
+                .font(.caption)
             } else if select != nil {
                 Label("点日期查看打卡", systemImage: "calendar")
                     .font(.caption)

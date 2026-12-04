@@ -241,6 +241,7 @@ struct RecordsView: View {
     let details: (String) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
+    @State private var searchPresented = false
     @State private var selectedMonth: String?
 
     var body: some View {
@@ -278,7 +279,9 @@ struct RecordsView: View {
         .background { AttendanceBackdrop() }
         .navigationTitle("记录")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "搜索所有月份的日期或星期")
+        .searchable(text: $query, isPresented: $searchPresented, prompt: "搜索所有月份的日期或星期")
+        .attendanceFeedback(.selection, trigger: searchPresented)
+        .attendanceFeedback(.selection, trigger: selectedMonth)
     }
 
     private func searchResults(_ search: String) -> some View {
@@ -390,7 +393,7 @@ struct RecordsView: View {
     private func monthOptions(_ months: [AttendanceHistory.Month], selected: String) -> some View {
         ForEach(months) { month in
             Button {
-                selectedMonth = month.id
+                if month.id != selected { selectedMonth = month.id }
             } label: {
                 if month.id == selected {
                     Label(monthTitle(month.id), systemImage: "checkmark")
@@ -526,6 +529,8 @@ struct DayDetail: View {
     @State private var rows: DayDetailRows?
     @State private var rowsInput: [Int64]?
     @State private var editing = false
+    @State private var cancelledDeletes = 0
+    @State private var cancelledEdits = 0
 
     private enum ScrollTarget: Hashable {
         case deleteConfirmation
@@ -609,7 +614,10 @@ struct DayDetail: View {
             }
             .navigationDestination(isPresented: $editing) {
                 EntryEditor(date: editorDate, lockedDay: WorkTime.start(key),
-                            working: working, save: add, close: { editing = false })
+                            working: working, save: add) { result in
+                    if result == .cancelled { cancelledEdits &+= 1 }
+                    editing = false
+                }
                     .navigationBarBackButtonHidden()
             }
         }
@@ -625,6 +633,10 @@ struct DayDetail: View {
                 rowsInput = input
             }
         }
+        .attendanceFeedback(trigger: pendingDelete?.id) { _, target in target == nil ? nil : .warning }
+        .attendanceFeedback(.selection, trigger: cancelledDeletes)
+        .attendanceFeedback(.selection, trigger: cancelledEdits)
+        .attendanceFeedback(trigger: editing) { _, isOpening in isOpening ? .selection : nil }
         .presentationDetents([textSize.isAccessibilitySize ? .large : .fraction(0.618)])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(working)
@@ -695,7 +707,11 @@ struct DayDetail: View {
                     .accessibilityLabel("同一时间 \(row.count) 笔")
             }
             Button {
-                pendingDelete = pendingDelete?.id == row.id ? nil : row
+                if pendingDelete?.id == row.id {
+                    cancelDeletion()
+                } else {
+                    pendingDelete = row
+                }
             } label: {
                 Image(systemName: "trash")
                     .font(.body.weight(.medium))
@@ -757,9 +773,14 @@ struct DayDetail: View {
         .disabled(working)
     }
 
+    private func cancelDeletion() {
+        pendingDelete = nil
+        cancelledDeletes &+= 1
+    }
+
     @ViewBuilder
     private func confirmationActions(for row: DayDetailRows.Row) -> some View {
-        Button { pendingDelete = nil } label: {
+        Button(action: cancelDeletion) {
             Text("取消")
                 .font(.body.weight(.medium))
                 .foregroundStyle(AttendanceStyle.ink)
@@ -794,7 +815,7 @@ struct EntryEditorSheet: View {
     let date: Date
     let working: Bool
     let save: (Date) async -> Bool
-    let close: () -> Void
+    let close: (EntryEditor.Result) -> Void
 
     var body: some View {
         NavigationStack {
@@ -808,12 +829,17 @@ struct EntryEditorSheet: View {
 }
 
 struct EntryEditor: View {
+    enum Result: Equatable {
+        case saved
+        case cancelled
+    }
+
     @Environment(\.dynamicTypeSize) private var textSize
     @State var date: Date
     var lockedDay: Date? = nil
     let working: Bool
     let save: (Date) async -> Bool
-    let close: () -> Void
+    let close: (Result) -> Void
     var onHeightChange: ((CGFloat) -> Void)? = nil
 
     var body: some View {
@@ -831,7 +857,7 @@ struct EntryEditor: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("取消", action: close)
+                Button("取消") { close(.cancelled) }
                     .accessibilityIdentifier("entry-editor-cancel")
                     .disabled(working)
             }
@@ -839,7 +865,7 @@ struct EntryEditor: View {
                 Button("保存") {
                     guard let minute = WorkTime.calendar.dateInterval(of: .minute, for: date)?.start else { return }
                     Task {
-                        if await save(minute) { close() }
+                        if await save(minute) { close(.saved) }
                     }
                 }
                 .accessibilityIdentifier("entry-editor-save")

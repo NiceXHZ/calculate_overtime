@@ -67,6 +67,8 @@ struct MonthlyReportShareView: View {
                 render()
             }
         }
+        .attendanceFeedback(.success, trigger: saved)
+        .attendanceFeedback(trigger: message) { _, error in error == nil ? nil : .error }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(saving)

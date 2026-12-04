@@ -21,6 +21,9 @@ private struct AttendanceHome: View {
     @AppStorage("attendanceAppearance") private var appearance = "system"
     @State private var tab = TabPage.initial
     @State private var presentedSheet: AttendanceSheet?
+    @State private var editorSaved = false
+    @State private var noticeDismissals = 0
+    @State private var completedExports = 0
     @State private var importing = false
     @State private var exporting = false
     @State private var document: AttendanceDocument?
@@ -59,8 +62,16 @@ private struct AttendanceHome: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.notice)
-        .sensoryFeedback(trigger: model.feedbackID) { _, _ in haptics ? model.feedback : nil }
-        .sensoryFeedback(trigger: tab) { _, _ in haptics ? .selection : nil }
+        .attendanceFeedback(trigger: model.feedbackID) { _, _ in model.feedback }
+        .attendanceFeedback(.selection, trigger: tab)
+        .attendanceFeedback(trigger: presentedSheet?.id) { _, new in
+            if new != nil { return .selection }
+            return editorSaved ? nil : .impact(weight: .light, intensity: 0.7)
+        }
+        .attendanceFeedback(.selection, trigger: noticeDismissals)
+        .attendanceFeedback(trigger: importing) { _, isOpening in isOpening ? .selection : nil }
+        .attendanceFeedback(trigger: exporting) { _, isOpening in isOpening ? .selection : nil }
+        .attendanceFeedback(.success, trigger: completedExports)
         .sheet(item: $presentedSheet) { sheet in
             sheetContent(sheet)
                 .modifier(AttendanceErrorAlert(error: $model.error))
@@ -69,12 +80,15 @@ private struct AttendanceHome: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             switch result {
             case .success(let url): Task { await model.importBackup(url) }
-            case .failure(let error): model.error = error.localizedDescription
+            case .failure(let error): model.reportFileError(error)
             }
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: exportType,
                       defaultFilename: exportName) { result in
-            if case .failure(let error) = result { model.error = error.localizedDescription }
+            switch result {
+            case .success: completedExports &+= 1
+            case .failure(let error): model.reportFileError(error)
+            }
         }
         .tint(AttendanceStyle.tint)
         .environment(\.calendar, WorkTime.calendar)
@@ -179,8 +193,11 @@ private struct AttendanceHome: View {
                     .disabled(model.working)
                     .font(.subheadline.weight(.semibold))
             }
-            Button("关闭提示", systemImage: "xmark") { model.notice = nil }
-                .labelStyle(.iconOnly)
+            Button("关闭提示", systemImage: "xmark") {
+                noticeDismissals &+= 1
+                model.notice = nil
+            }
+            .labelStyle(.iconOnly)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -200,6 +217,7 @@ private struct AttendanceHome: View {
 
     private func openSheet(_ sheet: AttendanceSheet) {
         guard presentedSheet == nil else { return }
+        editorSaved = false
         presentedSheet = sheet
     }
 
@@ -214,8 +232,10 @@ private struct AttendanceHome: View {
                       remove: { date in Task { await model.remove(date) } })
                 .task(id: key) { await model.loadHolidays(for: String(key.prefix(4))) }
         case .editor(let date):
-            EntryEditorSheet(date: date, working: model.working,
-                             save: { await model.add($0) }, close: { presentedSheet = nil })
+            EntryEditorSheet(date: date, working: model.working, save: { await model.add($0) }) { result in
+                editorSaved = result == .saved
+                presentedSheet = nil
+            }
         case .report(let report, let scheme):
             MonthlyReportShareView(report: report, scheme: scheme)
         }
