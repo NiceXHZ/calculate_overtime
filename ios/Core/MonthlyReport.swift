@@ -58,7 +58,8 @@ struct MonthlyReport: Equatable, Identifiable, Sendable {
         let calendar = WorkTime.calendar
         let first = calendar.dateInterval(of: .month, for: month)?.start ?? month
         self.month = first
-        self.cutoff = cutoff
+        let cutoffMinutes = min(max(cutoff, 0), 1439)
+        self.cutoff = cutoffMinutes
         monthKey = String(WorkTime.day(first).prefix(7))
         let yearPrefix = String(WorkTime.day(first).prefix(4)) + "-"
         hasHolidayData = holidays.keys.contains { $0.hasPrefix(yearPrefix) }
@@ -67,7 +68,7 @@ struct MonthlyReport: Equatable, Identifiable, Sendable {
             guard let date = calendar.date(byAdding: .day, value: number - 1, to: first) else { return nil }
             let key = WorkTime.day(date)
             return Day(key: key, number: number, punches: log.entryCount(on: key),
-                       overtimeSeconds: log.overtime(on: key, cutoff: cutoff, holiday: holidays[key]),
+                       overtimeSeconds: log.overtime(on: key, cutoff: cutoffMinutes, holiday: holidays[key]),
                        isToday: key == todayKey)
         }
         days = summaries

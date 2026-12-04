@@ -248,6 +248,8 @@ struct MonthlyReportContent: View {
 
     private func calendarCell(_ day: MonthlyReport.Day) -> some View {
         let level = day.heatLevel
+        let ink = level == 4 ? AttendanceStyle.heatDeepInk : level == 3 ? AttendanceStyle.heatDarkInk : AttendanceStyle.ink
+        let spokenDate = day.isToday ? "今天，\(day.key)" : day.key
         return VStack(alignment: .leading, spacing: 3) {
             Text("\(day.number)").font(.footnote.weight(.semibold)).monospacedDigit()
             Text(day.overtimeSeconds > 0 ? "\(hours(Double(day.overtimeSeconds)))h" : day.punches > 0 ? "已记" : "—")
@@ -257,15 +259,15 @@ struct MonthlyReportContent: View {
         .minimumScaleFactor(0.55)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-        .foregroundStyle(level == 4 ? AttendanceStyle.heatDeepInk : level == 3 ? AttendanceStyle.heatDarkInk : AttendanceStyle.ink)
+        .foregroundStyle(ink)
         .background(AttendanceStyle.heat[level], in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             if day.isToday {
-                RoundedRectangle(cornerRadius: 8).strokeBorder(AttendanceStyle.tint, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: 8).strokeBorder(ink, lineWidth: 1.5)
             }
         }
         .contentShape(Rectangle())
-        .accessibilityLabel("\(day.key)，\(day.punches) 次打卡，加班 \(WorkTime.duration(day.overtimeSeconds))")
+        .accessibilityLabel("\(spokenDate)，\(day.punches) 次打卡，加班 \(WorkTime.duration(day.overtimeSeconds))")
     }
 
     private var monthRhythm: some View {
@@ -378,7 +380,10 @@ struct MonthlyReportContent: View {
     }
 
     private var heatLegend: some View {
-        let intervals = ["无加班", "不足 1h", "1–3h", "3–6h", "6h+"]
+        let intervals = [
+            ("无加班", "无加班"), ("<1h", "不足一小时"), ("1–<3h", "一小时起，不足三小时"),
+            ("3–<6h", "三小时起，不足六小时"), ("6h+", "六小时及以上")
+        ]
         return VStack(alignment: .leading, spacing: 9) {
             let columns = textSize.isAccessibilitySize ? 2 : 5
             Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 8) {
@@ -393,7 +398,9 @@ struct MonthlyReportContent: View {
                                     }
                                     .frame(width: 21, height: 8)
                                     .accessibilityHidden(true)
-                                Text(intervals[index]).font(.caption2.monospacedDigit())
+                                Text(intervals[index].0)
+                                    .font(.caption2.monospacedDigit())
+                                    .accessibilityLabel(intervals[index].1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -401,7 +408,7 @@ struct MonthlyReportContent: View {
                 }
             }
             if report.days.contains(where: \.isToday) {
-                Label(select != nil ? "绿框标记今天，点日期查看打卡" : "绿框标记今天", systemImage: "square.dashed")
+                Label(select != nil ? "边框标记今天，点日期查看打卡" : "边框标记今天", systemImage: "square.dashed")
                     .font(.caption)
             } else if select != nil {
                 Label("点日期查看打卡", systemImage: "calendar")

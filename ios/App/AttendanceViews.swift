@@ -36,7 +36,7 @@ struct TodayView: View {
                                 .font(.title2.weight(.semibold))
                                 .foregroundStyle(AttendanceStyle.ink)
                         }
-                        GlassEffectContainer(spacing: 10) {
+                        GlassEffectContainer(spacing: 6) {
                             ViewThatFits(in: .horizontal) {
                                 HStack(spacing: 10) {
                                     clockButton
