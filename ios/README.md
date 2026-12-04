@@ -1,6 +1,6 @@
 # 加班统计工具 · iOS
 
-当前正式版是 **1.4.11（build 27）**，需要 iOS 27 或以上。原生 SwiftUI 应用使用 Liquid Glass 标签栏、工具栏、弹层和打卡按钮，沿用网页端的绿色时钟图标。支持深浅色、大字体、VoiceOver 和系统「减少动态效果」。打卡、补录和删除按处理结果反馈。App 添加的触感可在「设置」关闭，原生系统控件的触感遵循 iOS 设置。
+当前正式版是 **1.4.12（build 28）**，需要 iOS 27 或以上。原生 SwiftUI 应用使用 Liquid Glass 标签栏、工具栏、弹层和打卡按钮，沿用网页端的绿色时钟图标。支持深浅色、大字体、VoiceOver 和系统「减少动态效果」。打卡、补录和删除按处理结果反馈。App 添加的触感可在「设置」关闭，原生系统控件的触感遵循 iOS 设置。
 
 - **今天**　按北京时间打卡，查看分时段明细和加班概览，或撤销本次打卡。时间采用 12 小时制，小时补零。
 - **记录**　按月浏览有记录的月份，按日期或星期搜索全部历史，补录或删除打卡。
@@ -11,11 +11,11 @@
 
 工作日和休息日的统计口径见[数据格式与规则](../docs/DATA_FORMAT.md)。记录在本机保存；联网只用于更新公开节假日数据。旧版快捷指令保存到 iCloud Drive 的 JSON 可以手动导入，导入后使用 App 内置的快捷指令动作继续打卡。
 
-1.4.11 统一了「统计」与「记录」的切月触感，修正重复打卡后的撤销按钮计时、今天页明细的更新时机和记录文件读取边界。[iOS 更新记录](CHANGELOG.md)
+1.4.12 统一了打卡记录与历史索引的更新逻辑，并让「今天」与单日明细共用后台整理逻辑。切月触感、打卡撤销、统计与备份的使用方式沿用 1.4.11。[iOS 更新记录](CHANGELOG.md)
 
 ## 使用 AltStore Classic 安装
 
-在发布页的 **Assets** 下载 `overtime-tracker-1.4.11.ipa`。同页提供 `SHA256SUMS.txt` 供校验。[1.4.11 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.11)
+在发布页的 **Assets** 下载 `overtime-tracker-1.4.12.ipa`。同页提供 `SHA256SUMS.txt` 供校验。[1.4.12 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.12)
 
 在 AltStore Classic 的「My Apps」打开对应的 IPA。如果出现扩展选项，选择 **Keep App Extensions** 以保留小组件。先启动 App，再添加主屏幕小组件或快捷指令。AltStore 注册使用英文基础名称，简体中文系统会显示「加班统计工具」。
 
@@ -25,7 +25,7 @@
 
 `iOS IPA` 可在 Actions 手动运行，或由 iOS 源码及工作流的相关提交触发。它使用 Xcode 27 构建、打包并上传 `overtime-tracker-ios` 工件，工件压缩包里是带版本号的 IPA。下载工件后先解压。核心测试和模拟器测试按需在本地执行。
 
-1.4.11 正式版使用 build 27 IPA。[构建记录](https://github.com/NiceXHZ/calculate_overtime/actions/runs/47352890608)
+1.4.12 正式版使用 build 28 IPA。[构建记录](https://github.com/NiceXHZ/calculate_overtime/actions/runs/47357440605)
 
 ## 本地开发
 
@@ -44,7 +44,7 @@ open Overtime.xcodeproj
 
 ### iPhone 验收
 
-build 27 已完成 Xcode 构建和 IPA 检查，App 与小组件的版本、最低系统和 App Group 一致。本地 iOS 核心测试 27 项通过，包含备份大小、异常日期和本地文件边界。切月触感、月报预览手感、照片保存与系统分享仍需真机验收。
+build 28 已完成 Xcode 构建和 IPA 检查，App 与小组件的版本、最低系统和 App Group 一致。本地 iOS 核心测试 27 项通过，包含备份大小、异常日期和本地文件边界。应用模型另行验证了重新加载、列表整理、重复打卡和撤销。切月触感、月报预览、照片保存和系统分享仍需真机验收。
 
 1. 通过 AltStore 安装并保留扩展，首次启动后添加主屏幕小组件。
 2. 分别在 App、主屏幕小组件和「快捷指令」打卡，确认三处读取同一份记录，三秒内重复操作只保存一次。
