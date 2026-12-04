@@ -182,18 +182,18 @@ final class StoreTests: XCTestCase {
     func testDetailTimeAlwaysShowsMilliseconds() throws {
         let date = try XCTUnwrap(WorkTime.start("2026-12-04"))
             .addingTimeInterval(9 * 3600 + 5 * 60 + 7)
-        XCTAssertEqual(WorkTime.detailTime(date), "9:05:07.000")
-        XCTAssertEqual(WorkTime.detailTime(WorkTime.date(WorkTime.milliseconds(date) + 259)), "9:05:07.259")
-        XCTAssertEqual(WorkTime.time(date), "上午 9:05")
-        XCTAssertEqual(WorkTime.time(date.addingTimeInterval(12 * 3600)), "晚上 9:05")
+        XCTAssertEqual(WorkTime.detailTime(date), "09:05:07.000")
+        XCTAssertEqual(WorkTime.detailTime(WorkTime.date(WorkTime.milliseconds(date) + 259)), "09:05:07.259")
+        XCTAssertEqual(WorkTime.time(date), "上午 09:05")
+        XCTAssertEqual(WorkTime.time(date.addingTimeInterval(12 * 3600)), "晚上 09:05")
         XCTAssertEqual(WorkTime.time(date.addingTimeInterval(-9 * 3600)), "凌晨 12:05")
         XCTAssertEqual(WorkTime.time(date.addingTimeInterval(3 * 3600)), "中午 12:05")
-        XCTAssertEqual(WorkTime.time(date.addingTimeInterval(6 * 3600)), "下午 3:05")
-        XCTAssertEqual(WorkTime.timeOfDay(minutes: 17 * 60 + 30), "下午 5:30")
+        XCTAssertEqual(WorkTime.time(date.addingTimeInterval(6 * 3600)), "下午 03:05")
+        XCTAssertEqual(WorkTime.timeOfDay(minutes: 17 * 60 + 30), "下午 05:30")
         XCTAssertEqual(WorkTime.timeRange(from: date, through: date.addingTimeInterval(11 * 3600)),
-                       "上午 9:05 – 晚上 8:05")
+                       "上午 09:05 – 晚上 08:05")
         XCTAssertEqual(WorkTime.timeRange(from: date, through: date.addingTimeInterval(3600)),
-                       "上午 9:05 – 10:05")
+                       "上午 09:05 – 10:05")
     }
 
     func testPunchPeriodsUseBeijingTime() throws {
@@ -214,7 +214,7 @@ final class StoreTests: XCTestCase {
         let groups = PunchPeriod.groups(in: log.rows(on: day))
         XCTAssertEqual(groups.map(\.id), [.overnight, .morning, .noon, .afternoon, .evening])
         XCTAssertEqual(groups.map { $0.rows.count }, [1, 2, 1, 1, 1])
-        XCTAssertEqual(groups.map(\.timeRange), ["12:30", "9:00 – 11:30", "12:05", "3:20", "7:00"])
+        XCTAssertEqual(groups.map(\.timeRange), ["12:30", "09:00 – 11:30", "12:05", "03:20", "07:00"])
     }
 
     func testHistoryBrowsesRecordedMonthsAndSearchesAcrossYears() throws {
@@ -230,6 +230,12 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(history.filtered { $0.hasSuffix("-10") }.map(\.id), ["2026-04"])
         XCTAssertEqual(history.filtered { $0.hasSuffix("-01") }.first?.days, ["2025-10-01"])
         XCTAssertNil(AttendanceHistory(log: AttendanceLog()).defaultMonth(at: april))
+        let summary = try XCTUnwrap(history.summaries["2026-04-10"])
+        XCTAssertEqual(summary.dateLabel, "04月10日 周五")
+        for query in ["2026-04", "4月10日", "04月10日", "2026年4月10日", "星期五", "周五", "04月10日 周五"] {
+            XCTAssertTrue(history.search(query).contains { $0.days.contains("2026-04-10") }, query)
+        }
+        XCTAssertTrue(history.search("04月11日").isEmpty)
     }
 
     func testHistorySummarizesLongDayAndPreservesDuplicateCounts() throws {
@@ -245,7 +251,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(summary.count, 253)
         XCTAssertEqual(summary.periods.map(\.id), [.overnight, .morning, .afternoon])
         XCTAssertEqual(summary.periods.map(\.count), [2, 1, 250])
-        XCTAssertEqual(summary.periods.map(\.timeRange), ["12:00", "9:00", "3:00 – 3:04"])
+        XCTAssertEqual(summary.periods.map(\.timeRange), ["12:00", "09:00", "03:00 – 03:04"])
 
         var updated = log
         XCTAssertTrue(updated.remove(date))

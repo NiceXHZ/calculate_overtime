@@ -258,12 +258,7 @@ struct RecordsView: View {
     }
 
     private func searchResults(_ search: String) -> some View {
-        let matches = history.filtered { key in
-            if key.contains(search) { return true }
-            guard let date = WorkTime.start(key) else { return false }
-            return attendanceDate(date, template: "MMMMdEEE").contains(search)
-                || attendanceDate(date, template: "yyyyMMMMdEEEE").contains(search)
-        }
+        let matches = history.search(search)
 
         return Group {
             if matches.isEmpty {
@@ -402,14 +397,14 @@ struct RecordsView: View {
 
     private func monthRows(_ month: AttendanceHistory.Month) -> some View {
         ForEach(month.days, id: \.self) { day in
-            recordRow(day, summary: history.summaries[day, default: .init(timestamps: [])])
+            recordRow(day, summary: history.summaries[day, default: .init(key: day, timestamps: [])])
                 .attendanceListRow(padding: 4)
         }
     }
 
     private func recordRow(_ key: String, summary: AttendanceHistory.DaySummary) -> some View {
         let groups = summary.periods
-        let date = WorkTime.start(key).map { attendanceDate($0, template: "MMMMdEEE") } ?? key
+        let date = summary.dateLabel
         let spokenGroups = groups.map { "\($0.id.rawValue) \($0.timeRange)，\($0.count) 次" }.joined(separator: "；")
         return Button { details(key) } label: {
             VStack(alignment: .leading, spacing: 9) {
@@ -421,7 +416,7 @@ struct RecordsView: View {
                         .background(AttendanceStyle.soft, in: RoundedRectangle(cornerRadius: 11))
                         .accessibilityHidden(true)
                     Text(date)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.attendanceNumber(.subheadline, weight: .semibold))
                         .foregroundStyle(AttendanceStyle.ink)
                     Spacer(minLength: 2)
                     Text("共 \(summary.count) 次")

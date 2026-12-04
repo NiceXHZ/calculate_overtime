@@ -13,10 +13,27 @@ struct AttendanceHistory: Sendable {
             let count: Int
         }
 
+        let dateLabel: String
         let count: Int
         let periods: [PeriodSummary]
+        private let searchLabels: [String]
 
-        init(timestamps: [Int64]) {
+        init(key: String, timestamps: [Int64]) {
+            if let date = WorkTime.start(key) {
+                let parts = WorkTime.calendar.dateComponents([.year, .month, .day, .weekday], from: date)
+                let week = ["日", "一", "二", "三", "四", "五", "六"][(parts.weekday ?? 1) - 1]
+                let month = parts.month ?? 1
+                let day = parts.day ?? 1
+                let padded = String(format: "%02d月%02d日", month, day)
+                let natural = "\(month)月\(day)日"
+                let year = "\(parts.year ?? 0)年"
+                dateLabel = "\(padded) 周\(week)"
+                searchLabels = [key, "\(year)\(padded)星期\(week)", "\(year)\(natural)星期\(week)",
+                                "\(year)\(padded)周\(week)", "\(year)\(natural)周\(week)"]
+            } else {
+                dateLabel = key
+                searchLabels = [key]
+            }
             count = timestamps.count
             var ranges: [PunchPeriod: (first: Date, last: Date, count: Int)] = [:]
             for timestamp in timestamps {
@@ -36,6 +53,10 @@ struct AttendanceHistory: Sendable {
                 }
             }
         }
+
+        fileprivate func matches(_ query: String) -> Bool {
+            searchLabels.contains { $0.contains(query) }
+        }
     }
 
     let months: [Month]
@@ -48,13 +69,18 @@ struct AttendanceHistory: Sendable {
         months = grouped.keys.sorted(by: >).map { Month(id: $0, days: grouped[$0, default: []]) }
         dayCount = recordedDays.count
         summaries = Dictionary(uniqueKeysWithValues: recordedDays.map {
-            ($0, DaySummary(timestamps: log.timestamps(on: $0)))
+            ($0, DaySummary(key: $0, timestamps: log.timestamps(on: $0)))
         })
     }
 
     func defaultMonth(at date: Date) -> Month? {
         let current = String(WorkTime.day(date).prefix(7))
         return months.first { $0.id <= current } ?? months.first
+    }
+
+    func search(_ query: String) -> [Month] {
+        let compact = query.filter { !$0.isWhitespace }
+        return filtered { summaries[$0]?.matches(compact) ?? false }
     }
 
     func filtered(keeping matches: (String) -> Bool) -> [Month] {

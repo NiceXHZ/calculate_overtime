@@ -71,7 +71,7 @@ enum WorkTime {
 
     private static func clockTime(hour: Int, minute: Int, second: Int?, showsPeriod: Bool) -> String {
         let twelveHour = (hour + 11) % 12 + 1
-        let clock = String(format: "%d:%02d", twelveHour, minute)
+        let clock = String(format: "%02d:%02d", twelveHour, minute)
         let suffix = second.map { String(format: ":%02d", $0) } ?? ""
         let prefix = showsPeriod ? PunchPeriod(hour: hour).rawValue + " " : ""
         return prefix + clock + suffix
