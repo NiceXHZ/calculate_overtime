@@ -236,7 +236,7 @@ struct RecordsView: View {
     private var recordsList: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let month = history.months.first { $0.id == selectedMonth } ?? history.defaultMonth(at: today)
-        ScrollViewReader { scroll in
+        return ScrollViewReader { scroll in
             List {
                 AttendanceHeading(title: "打卡", accent: "明细",
                                   detail: history.dayCount == 0 ? nil : "共 \(history.dayCount) 天有打卡",
