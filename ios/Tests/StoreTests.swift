@@ -78,9 +78,11 @@ final class StoreTests: XCTestCase {
         let store = AttendanceStore(directory: directory)
         let date = ISO8601DateFormatter().date(from: "2026-12-03T16:00:00Z")!
         try store.recordFromWidget(at: date)
-        XCTAssertEqual(try store.widgetFeedback()?.kind, .recorded)
+        let recorded = try store.widgetSnapshot()
+        XCTAssertEqual(recorded.feedback?.kind, .recorded)
+        XCTAssertEqual(recorded.log?.entries(on: "2026-12-04"), [date])
         try store.recordFromWidget(at: date.addingTimeInterval(1))
-        XCTAssertEqual(try store.widgetFeedback()?.kind, .duplicate)
+        XCTAssertEqual(try store.widgetSnapshot().feedback?.kind, .duplicate)
         XCTAssertEqual(try store.load().entries(on: "2026-12-04"), [date])
     }
 
@@ -93,7 +95,7 @@ final class StoreTests: XCTestCase {
         let file = directory.appendingPathComponent("attendance.json")
         try corruptData.write(to: file)
         try store.recordFromWidget(at: .now)
-        XCTAssertEqual(try store.widgetFeedback()?.kind, .failed)
+        XCTAssertEqual(try store.widgetSnapshot().feedback?.kind, .failed)
         XCTAssertEqual(try Data(contentsOf: file), corruptData)
     }
 

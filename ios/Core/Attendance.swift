@@ -265,10 +265,10 @@ struct AttendanceStore: Sendable {
 
     private var widgetFeedbackFile: URL { directory.appendingPathComponent("widget-feedback.json") }
 
-    func widgetFeedback() throws -> WidgetClockFeedback? {
+    func widgetSnapshot() throws -> (log: AttendanceLog?, feedback: WidgetClockFeedback?) {
         try locked {
-            do { return try JSONDecoder().decode(WidgetClockFeedback.self, from: Data(contentsOf: widgetFeedbackFile)) }
-            catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
+            let feedback = try? JSONDecoder().decode(WidgetClockFeedback.self, from: Data(contentsOf: widgetFeedbackFile))
+            return (try? read(), feedback)
         }
     }
 

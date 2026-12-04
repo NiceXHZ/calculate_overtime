@@ -74,17 +74,16 @@ private struct ClockProvider: TimelineProvider {
     }
 
     private func currentEntry() -> ClockEntry {
-        let now = Date.now
-        guard let store = try? SharedAttendance.store(requireGroup: true) else {
-            return ClockEntry(date: now, summary: nil)
+        guard let store = try? SharedAttendance.store(requireGroup: true),
+              let snapshot = try? store.widgetSnapshot() else {
+            return ClockEntry(date: .now, summary: nil)
         }
-        let log = try? store.load()
-        let currentFeedback = try? store.widgetFeedback()
-        let feedback = currentFeedback.flatMap { feedback in
+        let now = Date.now
+        let feedback = snapshot.feedback.flatMap { feedback in
             let age = now.timeIntervalSince(feedback.time)
             return (0..<Self.feedbackLifetime).contains(age) ? feedback : nil
         }
-        return ClockEntry(date: now, summary: log.map { ClockSummary(log: $0, date: now) }, feedback: feedback)
+        return ClockEntry(date: now, summary: snapshot.log.map { ClockSummary(log: $0, date: now) }, feedback: feedback)
     }
 }
 
