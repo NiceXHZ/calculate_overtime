@@ -82,9 +82,19 @@ extension ReportSharingTests {
         home.lifetime = .keepAlways
         add(home)
         record.tap()
-        let detail = app.buttons["管理今日记录"].firstMatch
-        XCTAssertTrue(detail.waitForExistence(timeout: 10))
-        detail.tap()
+        XCTAssertTrue(app.buttons["管理今日记录"].firstMatch.waitForExistence(timeout: 10))
+
+        let recordsTab = app.tabBars.buttons["记录"].firstMatch
+        XCTAssertTrue(recordsTab.waitForExistence(timeout: 10))
+        recordsTab.tap()
+        let day = app.buttons["day-record-row"].firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 10))
+        XCTAssertTrue(["凌晨", "上午", "中午", "下午", "晚上"].contains { day.label.contains($0) })
+        let records = XCTAttachment(screenshot: app.screenshot())
+        records.name = "record-period-summary"
+        records.lifetime = .keepAlways
+        add(records)
+        day.tap()
 
         let delete = app.buttons["punch-delete-button"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 10))

@@ -1,23 +1,5 @@
 import Foundation
 
-enum PunchPeriod: String, CaseIterable {
-    case overnight = "凌晨"
-    case morning = "上午"
-    case noon = "中午"
-    case afternoon = "下午"
-    case evening = "晚上"
-
-    init(time: Date) {
-        switch WorkTime.calendar.component(.hour, from: time) {
-        case ..<6: self = .overnight
-        case ..<12: self = .morning
-        case ..<14: self = .noon
-        case ..<18: self = .afternoon
-        default: self = .evening
-        }
-    }
-}
-
 struct MonthlyReport: Equatable, Identifiable, Sendable {
     struct Day: Equatable, Identifiable, Sendable {
         let key: String

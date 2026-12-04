@@ -191,6 +191,15 @@ final class StoreTests: XCTestCase {
         }
     }
 
+    func testPunchGroupsKeepAllPeriodsInChronologicalOrderWithTheirOwnTimes() throws {
+        let day = "2026-12-04"
+        let log = try AttendanceLog(data: Data(#"{"2026-12-04":{"entries":["2026-12-04T19:00:00+08:00","2026-12-04T00:30:00+08:00","2026-12-04T12:05:00+08:00","2026-12-04T09:00:00+08:00","2026-12-04T15:20:00+08:00","2026-12-04T11:30:00+08:00"]}}"#.utf8))
+        let groups = PunchPeriod.groups(in: log.rows(on: day))
+        XCTAssertEqual(groups.map(\.id), [.overnight, .morning, .noon, .afternoon, .evening])
+        XCTAssertEqual(groups.map { $0.rows.count }, [1, 2, 1, 1, 1])
+        XCTAssertEqual(groups[1].rows.map { WorkTime.time($0.time) }, ["09:00", "11:30"])
+    }
+
     func testMonthlyReportUsesOneSetOfTotalsForCalendarWeeksAndCSV() throws {
         let log = try AttendanceLog(data: Data(#"{"2026-12-04":{"entries":["2026-12-04T09:00:00+08:00","2026-12-04T18:30:00+08:00"]},"2026-12-05":{"entries":["2026-12-05T09:00:00+08:00","2026-12-05T11:00:00+08:00"]},"2027-01-01":{"entries":[]}}"#.utf8))
         let first = try XCTUnwrap(WorkTime.start("2026-12-01"))

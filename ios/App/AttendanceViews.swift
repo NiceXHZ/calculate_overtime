@@ -157,15 +157,24 @@ struct TodayView: View {
                         .foregroundStyle(AttendanceStyle.muted)
                         .padding(.vertical, 8)
                 } else {
-                    ForEach(entries.reversed()) { entry in
-                        if entry.id != entries.last?.id { Divider().overlay(AttendanceStyle.line) }
-                        HStack(spacing: 11) {
-                            AttendanceIcon(symbol: "clock")
-                            Text(WorkTime.time(entry.time, includesSeconds: true))
-                                .font(.system(.body, design: .rounded, weight: .semibold))
-                                .monospacedDigit()
+                    ForEach(PunchPeriod.groups(in: entries).reversed()) { group in
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack {
+                                Text(group.id.rawValue).font(.footnote.weight(.semibold))
+                                Spacer()
+                                Text("\(group.rows.count) 次").font(.footnote.monospacedDigit())
+                            }
+                            .foregroundStyle(AttendanceStyle.muted)
+                            ForEach(group.rows.reversed()) { entry in
+                                if entry.id != group.rows.last?.id { Divider().overlay(AttendanceStyle.line) }
+                                HStack(spacing: 11) {
+                                    AttendanceIcon(symbol: "clock")
+                                    Text(WorkTime.time(entry.time, includesSeconds: true))
+                                        .font(.system(.body, design: .monospaced).weight(.semibold))
+                                }
+                                .foregroundStyle(AttendanceStyle.ink)
+                            }
                         }
-                        .foregroundStyle(AttendanceStyle.ink)
                     }
                     Button("管理今日记录", systemImage: "chevron.right", action: details)
                         .font(.subheadline.weight(.semibold))
@@ -179,6 +188,7 @@ struct TodayView: View {
 struct RecordsView: View {
     let log: AttendanceLog
     let details: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
 
     var body: some View {
@@ -240,40 +250,80 @@ struct RecordsView: View {
     }
 
     private func recordRow(_ key: String) -> some View {
-        let entries = log.entries(on: key)
-        let date = WorkTime.start(key)
-        let first = entries.first.map { WorkTime.time($0) } ?? ""
-        let last = entries.last.map { WorkTime.time($0) } ?? ""
+        let entries = log.rows(on: key)
+        let groups = PunchPeriod.groups(in: entries)
+        let date = WorkTime.start(key).map { attendanceDate($0, template: "MMMMdEEE") } ?? key
+        let spokenGroups = groups.map { "\($0.id.rawValue) \($0.timeRange)，\($0.rows.count) 次" }.joined(separator: "；")
         return Button { details(key) } label: {
-            HStack(spacing: 10) {
-                Text(String(key.suffix(2)))
-                    .font(.system(.title3, design: .rounded, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(AttendanceStyle.tint)
-                    .padding(9)
-                    .background(AttendanceStyle.soft, in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(date.map { attendanceDate($0, template: "MMMMdEEE") } ?? key)
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 10) {
+                    Text(String(key.suffix(2)))
+                        .font(.system(.title3, design: .rounded, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(AttendanceStyle.tint)
+                        .padding(8)
+                        .background(AttendanceStyle.soft, in: RoundedRectangle(cornerRadius: 11))
+                        .accessibilityHidden(true)
+                    Text(date)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AttendanceStyle.ink)
-                    Text(entries.count == 1 ? first : "\(first) – \(last)")
-                        .font(.footnote.monospacedDigit())
+                    Spacer(minLength: 2)
+                    Text("共 \(entries.count) 次")
+                        .font(.caption.monospacedDigit().weight(.medium))
                         .foregroundStyle(AttendanceStyle.muted)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AttendanceStyle.tint)
+                        .accessibilityHidden(true)
                 }
-                Spacer(minLength: 2)
-                Text("\(entries.count) 次")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(AttendanceStyle.muted)
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(AttendanceStyle.tint)
-                    .accessibilityHidden(true)
+                periodSummary(groups)
             }
-            .frame(minHeight: 49)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("\(date)，共 \(entries.count) 次打卡。\(spokenGroups)")
+        .accessibilityHint("查看单日打卡明细")
+        .accessibilityIdentifier("day-record-row")
+    }
+
+    private func periodSummary(_ groups: [PunchPeriod.Group]) -> some View {
+        Group {
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(groups) { group in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(group.id.rawValue)
+                                Spacer(minLength: 0)
+                                Text("\(group.rows.count) 次").monospacedDigit()
+                            }
+                            Text(group.timeRange).monospacedDigit()
+                        }
+                    }
+                }
+            } else {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+                    ForEach(groups) { group in
+                        GridRow {
+                            Text(group.id.rawValue)
+                                .fontWeight(.semibold)
+                            Text(group.timeRange)
+                                .monospacedDigit()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text("\(group.rows.count) 次")
+                                .monospacedDigit()
+                                .gridColumnAlignment(.trailing)
+                        }
+                    }
+                }
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(AttendanceStyle.muted)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(AttendanceStyle.soft.opacity(0.46), in: RoundedRectangle(cornerRadius: 11))
     }
 }
 
