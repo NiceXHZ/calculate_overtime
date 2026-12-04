@@ -5,15 +5,17 @@ enum AttendanceStyle {
     static let tint = color(light: 0x236C52, dark: 0xA0DFBB)
     static let ink = color(light: 0x192E28, dark: 0xEDF6EF)
     static let muted = color(light: 0x52685F, dark: 0xBDCDC2)
-    static let page = color(light: 0xF3F5F4, dark: 0x111B18)
-    static let rim = color(light: 0xFFFFFF, dark: 0x7AA58A)
-    static let line = color(light: 0xC6D7CB, dark: 0x385347)
-    static let soft = color(light: 0xE1EEE6, dark: 0x294737)
-    static let surface = color(light: 0xFFFFFF, dark: 0x1D2C25)
-    static let heroTop = color(light: 0xD8ECDB, dark: 0x2C4E35)
-    static let heroBottom = color(light: 0xEEF7EC, dark: 0x1C3427)
-    static let strong = color(light: 0x226A4D, dark: 0xA0DFBB)
-    static let onStrong = color(light: 0xFFFFFF, dark: 0x133022)
+    static let page = color(light: 0xDEE9E1, dark: 0x13211B)
+    static let pageShadow = color(light: 0xCFD9E2, dark: 0x18212D)
+    static let pageLight = color(light: 0xBFD8C6, dark: 0x284337)
+    static let rim = color(light: 0xFFFFFF, dark: 0x8FB39C)
+    static let line = color(light: 0xB7CCC0, dark: 0x425C4E)
+    static let soft = color(light: 0xDAE9DF, dark: 0x2B493A)
+    static let surface = color(light: 0xEBF2ED, dark: 0x23352C)
+    static let heroTop = color(light: 0xC6E0CE, dark: 0x315440)
+    static let heroBottom = color(light: 0xE5EFE4, dark: 0x253C30)
+    static let controlFill = color(light: 0xA8D5B9, dark: 0x9ACCB0)
+    static let controlInk = color(light: 0x173C2C, dark: 0x142F23)
     static let heat = [
         color(light: 0xEDF1ED, dark: 0x25392D), color(light: 0xD5E7DA, dark: 0x36583F),
         color(light: 0xAFD1B9, dark: 0x4B7855), color(light: 0x6AAB87, dark: 0x72A67F),
@@ -38,20 +40,26 @@ struct AttendanceBackdrop: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topTrailing) {
-                AttendanceStyle.page
+                LinearGradient(colors: [AttendanceStyle.page, AttendanceStyle.pageShadow],
+                               startPoint: .topTrailing, endPoint: .bottomLeading)
                 if !reduceTransparency {
-                    RadialGradient(colors: [AttendanceStyle.heroTop, .clear], center: .topTrailing,
-                                   startRadius: 8, endRadius: proxy.size.width)
-                    RadialGradient(colors: [Color.indigo.opacity(0.09), .clear], center: .leading,
-                                   startRadius: 0, endRadius: proxy.size.width * 0.85)
+                    RadialGradient(colors: [AttendanceStyle.pageLight, AttendanceStyle.pageLight.opacity(0)],
+                                   center: .topTrailing, startRadius: 20, endRadius: proxy.size.width * 1.25)
+                    RadialGradient(colors: [AttendanceStyle.pageShadow, AttendanceStyle.pageShadow.opacity(0)],
+                                   center: .leading, startRadius: 0, endRadius: proxy.size.width * 0.95)
                 }
             }
             .overlay(alignment: .topTrailing) {
                 if !reduceTransparency {
+                    let width = proxy.size.width * 1.35
                     Circle()
-                        .strokeBorder(AttendanceStyle.rim.opacity(0.24), lineWidth: 28)
-                        .frame(width: proxy.size.width * 1.35, height: proxy.size.width * 1.35)
-                        .offset(x: proxy.size.width * 0.46, y: -proxy.size.width * 0.42)
+                        .strokeBorder(
+                            LinearGradient(colors: [AttendanceStyle.rim.opacity(0.55), AttendanceStyle.rim.opacity(0.08)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                            lineWidth: 27
+                        )
+                        .frame(width: width, height: width)
+                        .offset(x: proxy.size.width * 0.48, y: -proxy.size.width * 0.39)
                 }
             }
         }
@@ -84,6 +92,11 @@ struct AttendanceCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 ZStack {
+                    if !reduceTransparency {
+                        shape.fill(AttendanceStyle.surface)
+                            .shadow(color: AttendanceStyle.ink.opacity(0.12), radius: 15, x: 0, y: 7)
+                            .opacity(usesMaterial ? 0.57 : 0.30)
+                    }
                     if highlighted {
                         shape.fill(LinearGradient(colors: [AttendanceStyle.heroTop, AttendanceStyle.heroBottom],
                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -96,8 +109,8 @@ struct AttendanceCard<Content: View>: View {
                             }
                             .clipShape(shape)
                     } else {
-                        shape.fill(AttendanceStyle.surface.opacity(reduceTransparency || !usesMaterial ? 1 : 0.73))
-                        if !reduceTransparency && usesMaterial { shape.fill(.ultraThinMaterial).opacity(0.28) }
+                        if usesMaterial && !reduceTransparency { shape.fill(.regularMaterial).opacity(0.40) }
+                        shape.fill(AttendanceStyle.surface.opacity(reduceTransparency ? 1 : usesMaterial ? 0.66 : 0.86))
                     }
                 }
             }
@@ -106,7 +119,6 @@ struct AttendanceCard<Content: View>: View {
                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
                     .allowsHitTesting(false)
             }
-            .shadow(color: AttendanceStyle.ink.opacity(reduceTransparency || !usesMaterial ? 0 : 0.07), radius: 16, x: 0, y: 8)
     }
 }
 
@@ -126,9 +138,14 @@ struct AttendanceHeading: View {
     let title: String
     var accent: String? = nil
     var detail: String? = nil
+    var kicker: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
+            if let kicker {
+                AttendanceKicker(text: kicker)
+                    .padding(.bottom, 2)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 0) {
                     Text(title).foregroundStyle(AttendanceStyle.ink)
@@ -137,7 +154,7 @@ struct AttendanceHeading: View {
                 Text(title + (accent ?? ""))
                     .foregroundStyle(AttendanceStyle.ink)
             }
-            .font(.largeTitle.weight(.bold))
+            .font(.system(.largeTitle, design: .serif, weight: .bold))
             .accessibilityAddTraits(.isHeader)
             if let detail {
                 Text(detail).font(.subheadline).foregroundStyle(AttendanceStyle.muted)
@@ -145,6 +162,23 @@ struct AttendanceHeading: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 2)
+    }
+}
+
+struct AttendanceKicker: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(AttendanceStyle.tint)
+                .frame(width: 5, height: 5)
+            Text(text)
+                .font(.system(.caption2, design: .monospaced).weight(.semibold))
+                .tracking(1.5)
+        }
+        .foregroundStyle(AttendanceStyle.tint)
+        .accessibilityHidden(true)
     }
 }
 

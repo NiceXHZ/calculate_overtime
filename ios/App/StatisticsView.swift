@@ -28,10 +28,11 @@ struct StatisticsView: View {
         let exportableReport = loaded && updatedReport?.input == input ? currentReport : nil
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                AttendanceHeading(title: "加班", accent: "月报")
+                AttendanceHeading(title: "加班", accent: "月报", detail: "按月查看打卡与加班分布", kicker: "MONTHLY REPORT")
                 monthChooser
                 if let report = currentReport {
                     MonthlyReportContent(report: report, select: select)
+                        .transition(.opacity)
                 } else {
                     ProgressView("计算月报")
                         .frame(maxWidth: .infinity, minHeight: 150)
@@ -66,7 +67,11 @@ struct StatisticsView: View {
                 MonthlyReport(month: input.month, todayKey: input.todayKey, log: input.log,
                               cutoff: input.cutoff, holidays: input.holidays)
             }.value
-            if !Task.isCancelled { updatedReport = ReportOutput(input: input, report: result) }
+            if !Task.isCancelled {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) {
+                    updatedReport = ReportOutput(input: input, report: result)
+                }
+            }
         }
         .sensoryFeedback(trigger: month) { _, _ in haptics ? .selection : nil }
     }
@@ -142,29 +147,37 @@ struct StatisticsView: View {
 struct MonthlyReportContent: View {
     let report: MonthlyReport
     let select: ((String) -> Void)?
+    private var liveMaterial: Bool { select != nil }
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             summary
-            AttendanceCard(horizontalPadding: 5, usesMaterial: false) {
+            AttendanceCard(horizontalPadding: 5, usesMaterial: liveMaterial) {
                 VStack(alignment: .leading, spacing: 13) {
-                    Label("月历热力图", systemImage: "calendar")
-                        .font(.headline)
-                        .foregroundStyle(AttendanceStyle.ink)
-                        .accessibilityAddTraits(.isHeader)
+                    reportSection("这一月的节奏", kicker: "MONTHLY RHYTHM", symbol: "calendar")
                         .padding(.horizontal, 11)
                     calendarGrid
+                    Divider().overlay(AttendanceStyle.line.opacity(0.5)).padding(.horizontal, 11)
                     heatLegend.padding(.horizontal, 11)
-                    if !report.hasHolidayData {
-                        Text("暂无该年节假日数据，暂按星期计算。")
-                            .font(.footnote)
-                            .foregroundStyle(AttendanceStyle.muted)
-                            .padding(.horizontal, 11)
-                    }
                 }
             }
             monthRhythm
+            calculationRules
+        }
+    }
+
+    private func reportSection(_ title: String, kicker: String, symbol: String) -> some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                AttendanceKicker(text: kicker)
+                Text(title)
+                    .font(.system(.title3, design: .serif, weight: .semibold))
+                    .foregroundStyle(AttendanceStyle.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 0)
+            AttendanceIcon(symbol: symbol)
         }
     }
 
@@ -185,7 +198,8 @@ struct MonthlyReportContent: View {
 
     private var totalCard: some View {
         metric("本月加班", symbol: "clock", value: hours(Double(report.totalSeconds)), unit: "小时",
-               note: WorkTime.duration(report.totalSeconds), highlighted: true)
+               note: report.totalSeconds == 0 ? "工作日与休息日合计" : WorkTime.duration(report.totalSeconds),
+               highlighted: true)
     }
 
     private var recordedCard: some View {
@@ -194,11 +208,11 @@ struct MonthlyReportContent: View {
     }
 
     private var overtimeDaysCard: some View {
-        metric("加班天数", symbol: "sparkle", value: String(report.overtimeDayCount), unit: "天")
+        metric("加班天数", symbol: "sparkle", value: String(report.overtimeDayCount), unit: "天", note: "只计有加班的日期")
     }
 
     private func averageCard(_ value: Double) -> some View {
-        metric("平均加班", symbol: "chart.bar", value: hours(value), unit: "小时 / 天")
+        metric("平均加班", symbol: "chart.bar", value: hours(value), unit: "小时 / 天", note: "按加班天数平均")
     }
 
     private var calendarGrid: some View {
@@ -256,12 +270,12 @@ struct MonthlyReportContent: View {
 
     private var monthRhythm: some View {
         let maximum = max(report.weekTotals.max() ?? 0, 1)
-        return AttendanceCard(usesMaterial: false) {
+        return AttendanceCard(usesMaterial: liveMaterial) {
             VStack(alignment: .leading, spacing: 12) {
-                Label("每周加班", systemImage: "chart.bar")
-                    .font(.headline)
-                    .foregroundStyle(AttendanceStyle.ink)
-                    .accessibilityAddTraits(.isHeader)
+                reportSection("每周加班", kicker: "WEEKLY TREND", symbol: "chart.bar")
+                Text("按月历中的周汇总加班时长。")
+                    .font(.caption)
+                    .foregroundStyle(AttendanceStyle.muted)
                 ForEach(report.weekTotals.indices, id: \.self) { index in
                     let seconds = report.weekTotals[index]
                     VStack(alignment: .leading, spacing: 4) {
@@ -302,7 +316,7 @@ struct MonthlyReportContent: View {
 
     private func busiestLabel(_ date: Date) -> String { "最多的一天 · \(attendanceDate(date, template: "MMMMd"))" }
 
-    private func metric(_ label: String, symbol: String, value: String, unit: String, note: String? = nil,
+    private func metric(_ label: String, symbol: String, value: String, unit: String, note: String,
                         highlighted: Bool = false) -> some View {
         AttendanceCard(highlighted: highlighted, usesMaterial: false) {
             VStack(alignment: .leading, spacing: 6) {
@@ -322,11 +336,8 @@ struct MonthlyReportContent: View {
                         Text(unit).font(.caption2).foregroundStyle(AttendanceStyle.muted)
                     }
                 }
-                if let note {
-                    Text(note).font(.caption2).foregroundStyle(AttendanceStyle.muted)
-                }
+                Text(note).font(.caption).foregroundStyle(AttendanceStyle.muted)
             }
-            .frame(minHeight: 74, alignment: .topLeading)
             .accessibilityElement(children: .combine)
         }
     }
@@ -343,20 +354,60 @@ struct MonthlyReportContent: View {
         (seconds / 3600).formatted(.number.precision(.fractionLength(0...1)))
     }
 
-    private var heatLegend: some View {
-        HStack(spacing: 4) {
-            Text("少")
-            ForEach(AttendanceStyle.heat.indices, id: \.self) { index in
-                RoundedRectangle(cornerRadius: 2).fill(AttendanceStyle.heat[index])
-                    .frame(width: 10, height: 10)
-                    .accessibilityHidden(true)
+    private var calculationRules: some View {
+        let time = String(format: "%02d:%02d", report.cutoff / 60, report.cutoff % 60)
+        return AttendanceCard(usesMaterial: liveMaterial) {
+            VStack(alignment: .leading, spacing: 12) {
+                reportSection("怎么算加班", kicker: "CALCULATION", symbol: "info")
+                rule("工作日", detail: "只计当天最后一次打卡超过 \(time) 的部分。")
+                Divider().overlay(AttendanceStyle.line.opacity(0.5))
+                rule("休息日", detail: "按首末两次打卡的间隔计算，仅打卡一次时暂不计入。")
+                Label(report.hasHolidayData ? "法定节假日和调休优先 · 北京时间" : "暂无该年节假日数据，暂按星期计算 · 北京时间",
+                      systemImage: "globe.asia.australia")
+                    .font(.footnote)
+                    .foregroundStyle(AttendanceStyle.muted)
             }
-            Text("多")
-            Spacer(minLength: 4)
-            if select != nil { Text("点按日期查看记录") }
         }
-        .font(.caption2)
-        .foregroundStyle(AttendanceStyle.muted)
     }
 
+    private func rule(_ label: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(AttendanceStyle.ink)
+            Text(detail).font(.footnote).foregroundStyle(AttendanceStyle.muted)
+        }
+    }
+
+    private var heatLegend: some View {
+        let intervals = ["无加班", "不足 1h", "1–3h", "3–6h", "6h+"]
+        return VStack(alignment: .leading, spacing: 9) {
+            let columns = textSize.isAccessibilitySize ? 2 : 5
+            Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 8) {
+                ForEach(Array(stride(from: 0, to: intervals.count, by: columns)), id: \.self) { start in
+                    GridRow {
+                        ForEach(start..<min(start + columns, intervals.count), id: \.self) { index in
+                            VStack(alignment: .leading, spacing: 4) {
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(AttendanceStyle.heat[index])
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 3).strokeBorder(AttendanceStyle.line.opacity(0.55))
+                                    }
+                                    .frame(width: 21, height: 8)
+                                    .accessibilityHidden(true)
+                                Text(intervals[index]).font(.caption2.monospacedDigit())
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            if report.days.contains(where: \.isToday) {
+                Label(select != nil ? "绿框标记今天，点日期查看打卡" : "绿框标记今天", systemImage: "square.dashed")
+                    .font(.caption)
+            } else if select != nil {
+                Label("点日期查看打卡", systemImage: "calendar")
+                    .font(.caption)
+            }
+        }
+        .foregroundStyle(AttendanceStyle.muted)
+    }
 }

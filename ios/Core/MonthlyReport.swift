@@ -52,11 +52,13 @@ struct MonthlyReport: Equatable, Identifiable, Sendable {
     let busiest: Day?
     let csvRows: [String]
     let hasHolidayData: Bool
+    let cutoff: Int
 
     init(month: Date, todayKey: String, log: AttendanceLog, cutoff: Int, holidays: [String: Bool]) {
         let calendar = WorkTime.calendar
         let first = calendar.dateInterval(of: .month, for: month)?.start ?? month
         self.month = first
+        self.cutoff = cutoff
         monthKey = String(WorkTime.day(first).prefix(7))
         let yearPrefix = String(WorkTime.day(first).prefix(4)) + "-"
         hasHolidayData = holidays.keys.contains { $0.hasPrefix(yearPrefix) }

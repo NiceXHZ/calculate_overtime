@@ -18,7 +18,8 @@ struct TodayView: View {
         let entries = log.rows(on: day)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                AttendanceHeading(title: "今日", accent: "打卡", detail: attendanceDate(today, template: "MMMMdEEEE"))
+                AttendanceHeading(title: "今日", accent: "打卡", detail: attendanceDate(today, template: "MMMMdEEEE"),
+                                  kicker: "ATTENDANCE")
                 AttendanceCard(highlighted: true) {
                     VStack(alignment: .leading, spacing: 14) {
                         Label("最近打卡", systemImage: "clock")
@@ -35,14 +36,16 @@ struct TodayView: View {
                                 .font(.title2.weight(.semibold))
                                 .foregroundStyle(AttendanceStyle.ink)
                         }
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 10) {
-                                clockButton
-                                addButton
-                            }
-                            VStack(spacing: 8) {
-                                clockButton
-                                addButton
+                        GlassEffectContainer(spacing: 10) {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 10) {
+                                    clockButton
+                                    addButton
+                                }
+                                VStack(spacing: 8) {
+                                    clockButton
+                                    addButton
+                                }
                             }
                         }
                         .padding(.top, 4)
@@ -110,10 +113,10 @@ struct TodayView: View {
                 .padding(.horizontal, 4)
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(AttendanceStyle.onStrong)
+                .foregroundStyle(AttendanceStyle.controlInk)
         }
         .buttonStyle(.glassProminent)
-        .tint(AttendanceStyle.strong)
+        .tint(AttendanceStyle.controlFill)
         .disabled(working || !loaded)
         .accessibilityHint("记录当前北京时间")
     }
@@ -191,7 +194,8 @@ struct RecordsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 AttendanceHeading(title: "打卡", accent: "明细",
-                                  detail: days.isEmpty ? nil : "共 \(days.count) 天有打卡")
+                                  detail: days.isEmpty ? nil : "共 \(days.count) 天有打卡",
+                                  kicker: "DAILY RECORDS")
                 if days.isEmpty {
                     AttendanceCard {
                         ContentUnavailableView("暂无打卡记录", systemImage: "clock",

@@ -95,7 +95,7 @@ struct MonthlyReportShareView: View {
     @MainActor
     private func render() {
         let page = VStack(alignment: .leading, spacing: 15) {
-            AttendanceHeading(title: "加班", accent: "月报", detail: monthTitle)
+            AttendanceHeading(title: "加班", accent: "月报", detail: monthTitle, kicker: "MONTHLY REPORT")
             MonthlyReportContent(report: report, select: nil)
         }
         .padding(18)

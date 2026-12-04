@@ -98,6 +98,7 @@ private struct ClockProvider: TimelineProvider {
 
 private struct ClockWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.colorScheme) private var scheme
     let entry: ClockEntry
 
@@ -245,14 +246,44 @@ private struct ClockWidgetView: View {
     }
 
     private var clockButton: some View {
-        Button(intent: WidgetClockInIntent()) {
-            Label("打卡", systemImage: "checkmark")
-                .font(.callout.weight(.semibold))
+        let capsule = Capsule()
+        return Button(intent: WidgetClockInIntent()) {
+            HStack(spacing: 5) {
+                Image(systemName: "checkmark")
+                    .accessibilityHidden(true)
+                Text("打卡")
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(buttonInk)
+            .padding(.horizontal, 12)
+            .frame(minWidth: family == .systemSmall ? 70 : 90, minHeight: 44)
+            .frame(maxWidth: family == .systemSmall ? .infinity : nil)
+            .background(buttonFill, in: capsule)
+            .overlay { capsule.strokeBorder(buttonRim).allowsHitTesting(false) }
+            .contentShape(capsule)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(accent)
+        .buttonStyle(.plain)
         .disabled(!entry.available)
+        .accessibilityLabel("打卡")
         .accessibilityHint("记录当前北京时间")
+    }
+
+    private var buttonInk: Color {
+        if renderingMode == .accented { return .white }
+        return Color(red: 0.11, green: 0.25, blue: 0.18)
+    }
+
+    private var buttonFill: Color {
+        if renderingMode == .accented { return .white.opacity(0.20) }
+        return scheme == .dark
+            ? Color(red: 0.61, green: 0.80, blue: 0.67)
+            : Color(red: 0.80, green: 0.91, blue: 0.82)
+    }
+
+    private var buttonRim: Color {
+        if renderingMode == .accented { return .white.opacity(0.40) }
+        return .white.opacity(scheme == .dark ? 0.42 : 0.80)
     }
 
     private var backgroundTop: Color {

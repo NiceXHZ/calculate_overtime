@@ -11,6 +11,11 @@ final class ReportSharingTests: XCTestCase {
 
         let actions = app.buttons["report-actions"]
         XCTAssertTrue(actions.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["这一月的节奏"].waitForExistence(timeout: 10))
+        let statistics = XCTAttachment(screenshot: app.screenshot())
+        statistics.name = "statistics-light"
+        statistics.lifetime = .keepAlways
+        add(statistics)
         actions.tap()
 
         let shareReport = app.buttons["share-monthly-report"]
@@ -72,6 +77,10 @@ extension ReportSharingTests {
         XCTAssertTrue(record.waitForExistence(timeout: 15))
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: record)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        let home = XCTAttachment(screenshot: app.screenshot())
+        home.name = "today-light"
+        home.lifetime = .keepAlways
+        add(home)
         record.tap()
         let detail = app.buttons["管理今日记录"].firstMatch
         XCTAssertTrue(detail.waitForExistence(timeout: 10))
