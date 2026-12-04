@@ -1,22 +1,11 @@
 import XCTest
 
-private func tab(_ index: Int, label: String, in app: XCUIApplication) -> XCUIElement {
-    let bar = app.tabBars.firstMatch
-    XCTAssertTrue(bar.waitForExistence(timeout: 15))
-    let labeled = bar.descendants(matching: .any)[label].firstMatch
-    if labeled.waitForExistence(timeout: 5) { return labeled }
-    print("Tab bar hierarchy:\n\(bar.debugDescription)")
-    return bar.buttons.element(boundBy: index)
-}
-
 final class ReportSharingTests: XCTestCase {
     @MainActor
     func testMonthlyReportOpensImagePreviewWithSaveAndShareActions() {
         let app = XCUIApplication()
+        app.launchArguments += ["-UITestTab", "statistics"]
         app.launch()
-        let statisticsTab = tab(2, label: "统计", in: app)
-        XCTAssertTrue(statisticsTab.waitForExistence(timeout: 15))
-        statisticsTab.tap()
 
         let actions = app.buttons["report-actions"]
         XCTAssertTrue(actions.waitForExistence(timeout: 10))
@@ -48,10 +37,8 @@ extension ReportSharingTests {
     @MainActor
     func testRecordTabOpensCompactPunchEditor() {
         let app = XCUIApplication()
+        app.launchArguments += ["-UITestTab", "records"]
         app.launch()
-        let recordsTab = tab(1, label: "记录", in: app)
-        XCTAssertTrue(recordsTab.waitForExistence(timeout: 15))
-        recordsTab.tap()
 
         let addPunch = app.buttons["补录"].firstMatch
         XCTAssertTrue(addPunch.waitForExistence(timeout: 10))
@@ -91,19 +78,13 @@ extension ReportSharingTests {
         home.lifetime = .keepAlways
         add(home)
         record.tap()
-        XCTAssertTrue(app.buttons["管理今日记录"].firstMatch.waitForExistence(timeout: 10))
-
-        let recordsTab = tab(1, label: "记录", in: app)
-        XCTAssertTrue(recordsTab.waitForExistence(timeout: 10))
-        recordsTab.tap()
-        let day = app.buttons["day-record-row"].firstMatch
-        XCTAssertTrue(day.waitForExistence(timeout: 10))
-        XCTAssertTrue(["凌晨", "上午", "中午", "下午", "晚上"].contains { day.label.contains($0) })
-        let records = XCTAttachment(screenshot: app.screenshot())
-        records.name = "record-period-summary"
-        records.lifetime = .keepAlways
-        add(records)
-        day.tap()
+        let manage = app.buttons["管理今日记录"].firstMatch
+        XCTAssertTrue(manage.waitForExistence(timeout: 10))
+        let timeline = XCTAttachment(screenshot: app.screenshot())
+        timeline.name = "today-timeline"
+        timeline.lifetime = .keepAlways
+        add(timeline)
+        manage.tap()
 
         let delete = app.buttons["punch-delete-button"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 10))

@@ -19,7 +19,7 @@ private struct AttendanceHome: View {
     @AppStorage("attendanceCutoff") private var cutoff = 17 * 60 + 30
     @AppStorage("attendanceHaptics") private var haptics = true
     @AppStorage("attendanceAppearance") private var appearance = "system"
-    @State private var tab = TabPage.today
+    @State private var tab = TabPage.initial
     @State private var selection: DaySelection?
     @State private var editingDate: Date?
     @State private var showingEditor = false
@@ -242,7 +242,23 @@ private struct DayClockKey: Equatable {
     let revision: Int
 }
 
-private enum TabPage: Hashable { case today, records, statistics, settings }
+private enum TabPage: Hashable {
+    case today, records, statistics, settings
+
+    static var initial: TabPage {
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-UITestTab"),
+           arguments.indices.contains(index + 1) {
+            switch arguments[index + 1] {
+            case "records": return .records
+            case "statistics": return .statistics
+            case "settings": return .settings
+            default: return .today
+            }
+        }
+        return .today
+    }
+}
 private struct DaySelection: Identifiable {
     let key: String
     var id: String { key }
