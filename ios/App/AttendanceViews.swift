@@ -214,12 +214,36 @@ private struct PunchClockText: View {
 struct RecordsView: View {
     let today: Date
     let history: AttendanceHistory
+    let backdropDay: String?
     let details: (String) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
     @State private var selectedMonth: String?
+    @State private var returnDay: String?
 
     var body: some View {
+        Group {
+            if let backdropDay {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("打卡明细")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(backdropDay)
+                        .font(.attendanceNumber(.title2, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(24)
+                .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+                .accessibilityHidden(true)
+            } else {
+                recordsList
+            }
+        }
+        .navigationTitle("记录")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var recordsList: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let month = history.months.first { $0.id == selectedMonth } ?? history.defaultMonth(at: today)
         ScrollViewReader { scroll in
@@ -250,10 +274,15 @@ struct RecordsView: View {
             .onChange(of: search) { _, _ in
                 scroll.scrollTo("records-top", anchor: .top)
             }
+            .task {
+                guard let day = returnDay else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                scroll.scrollTo(day)
+                returnDay = nil
+            }
         }
         .background { AttendanceBackdrop() }
-        .navigationTitle("记录")
-        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "搜索所有月份的日期或星期")
     }
 
@@ -406,7 +435,10 @@ struct RecordsView: View {
         let groups = summary.periods
         let date = summary.dateLabel
         let spokenGroups = groups.map { "\($0.id.rawValue) \($0.timeRange)，\($0.count) 次" }.joined(separator: "；")
-        return Button { details(key) } label: {
+        return Button {
+            returnDay = key
+            details(key)
+        } label: {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 10) {
                     Text(String(key.suffix(2)))

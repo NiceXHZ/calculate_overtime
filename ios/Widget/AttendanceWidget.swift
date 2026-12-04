@@ -126,7 +126,7 @@ private struct ClockWidgetView: View {
 
     private var smallBody: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("最近打卡").font(.caption.weight(.semibold))
+            Text("最近打卡").font(.caption.weight(.bold))
             lastTime
             status
             Spacer(minLength: 0)
@@ -138,7 +138,7 @@ private struct ClockWidgetView: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("最近打卡").font(.caption.weight(.semibold))
+                    Text("最近打卡").font(.caption.weight(.bold))
                     lastTime
                 }
                 Spacer(minLength: 6)
@@ -158,7 +158,7 @@ private struct ClockWidgetView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("最近打卡", systemImage: "clock").font(.subheadline.weight(.semibold))
+                    Label("最近打卡", systemImage: "clock").font(.subheadline.weight(.bold))
                     lastTime
                 }
                 Spacer(minLength: 6)
@@ -174,23 +174,23 @@ private struct ClockWidgetView: View {
             .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
             .invalidatableContent()
             VStack(alignment: .leading, spacing: 5) {
-                Text("最近记录").font(.subheadline.weight(.semibold))
+                Text("最近记录").font(.subheadline.weight(.bold))
                 let recentDays = entry.summary?.recentDays ?? []
                 if recentDays.isEmpty {
                     Text(entry.available ? "打卡后会显示日期和时间" : "打开 App 检查记录")
-                        .font(.caption)
+                        .font(.caption.weight(.medium))
                 }
                 ForEach(recentDays) { day in
                     HStack(spacing: 6) {
                         Text(day.id == entry.dayKey ? "今天" : String(day.id.suffix(5)))
-                            .fontWeight(.semibold)
+                            .font(.attendanceNumber(.caption, weight: .bold))
                             .frame(minWidth: 36, alignment: .leading)
                         Spacer(minLength: 0)
                         Text(WorkTime.timeRange(from: day.first, through: day.last))
-                            .font(.attendanceNumber(.caption))
+                            .font(.attendanceNumber(.caption, weight: .semibold))
                             .layoutPriority(1)
                         Text("\(day.count) 次")
-                            .font(.attendanceNumber(.caption))
+                            .font(.attendanceNumber(.caption, weight: .bold))
                             .frame(minWidth: 32, alignment: .trailing)
                     }
                     .font(.caption)
@@ -205,7 +205,7 @@ private struct ClockWidgetView: View {
 
     private var lastTime: some View {
         Text(entry.summary?.latest.map { WorkTime.time($0, includesSeconds: true) } ?? "—")
-            .font(.attendanceNumber(.title2, weight: .bold))
+            .font(.attendanceNumber(.title2, weight: .heavy))
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .contentTransition(.numericText())
@@ -215,7 +215,7 @@ private struct ClockWidgetView: View {
 
     private var status: some View {
         Label(statusMessage.text, systemImage: statusMessage.symbol)
-            .font(.caption.weight(.semibold))
+            .font(.caption.weight(.bold))
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .contentTransition(.opacity)
@@ -237,8 +237,8 @@ private struct ClockWidgetView: View {
 
     private func metric(_ label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.attendanceNumber(.subheadline, weight: .semibold))
-            Text(label).font(.caption2)
+            Text(value).font(.attendanceNumber(.subheadline, weight: .bold))
+            Text(label).font(.caption2.weight(.semibold))
         }
         .lineLimit(1)
         .minimumScaleFactor(0.75)
@@ -255,7 +255,7 @@ private struct ClockWidgetView: View {
                 Text("打卡")
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .font(.callout.weight(.semibold))
+            .font(.callout.weight(.bold))
             .foregroundStyle(buttonInk)
             .padding(.horizontal, 12)
             .frame(minWidth: family == .systemSmall ? 70 : 90, minHeight: 44)

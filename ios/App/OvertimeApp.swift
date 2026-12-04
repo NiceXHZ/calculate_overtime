@@ -21,7 +21,7 @@ private struct AttendanceHome: View {
     @AppStorage("attendanceAppearance") private var appearance = "system"
     @State private var tab = TabPage.initial
     @State private var selection: DaySelection?
-    @State private var dismissalTestDay: DaySelection?
+    @State private var recordsBackdropDay: String?
     @State private var editingDate: Date?
     @State private var showingEditor = false
     @State private var importing = false
@@ -32,16 +32,13 @@ private struct AttendanceHome: View {
 
     var body: some View {
         let day = WorkTime.day(today)
-        ZStack {
-            if let test = dismissalTestDay {
-                SheetDismissalTestPage(
-                    day: test.key,
-                    open: { selection = test },
-                    close: { dismissalTestDay = nil }
-                )
-            } else {
-                tabs(day: day)
-            }
+        tabs(day: day)
+        .task(id: recordsBackdropDay) {
+            guard let key = recordsBackdropDay else { return }
+            // Mount the lightweight presenter before starting the sheet transition.
+            await Task.yield()
+            guard !Task.isCancelled, recordsBackdropDay == key, selection == nil else { return }
+            selection = DaySelection(key: key)
         }
         .task(id: phase) {
             guard phase == .active else { return }
@@ -74,7 +71,7 @@ private struct AttendanceHome: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.notice)
         .sensoryFeedback(trigger: model.feedbackID) { _, _ in haptics ? model.feedback : nil }
         .sensoryFeedback(trigger: tab) { _, _ in haptics ? .selection : nil }
-        .sheet(item: $selection) { day in
+        .sheet(item: $selection, onDismiss: { recordsBackdropDay = nil }) { day in
             DayDetail(key: day.key, entries: model.log.rows(on: day.key),
                       overtime: model.log.overtime(on: day.key, cutoff: cutoff, holiday: model.holidays[day.key]),
                       working: model.working,
@@ -118,10 +115,13 @@ private struct AttendanceHome: View {
             }
             Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
                 NavigationStack {
-                    RecordsView(today: today, history: model.history, details: { selection = DaySelection(key: $0) })
+                    RecordsView(today: today, history: model.history, backdropDay: recordsBackdropDay,
+                                details: { recordsBackdropDay = $0 })
                         .toolbar {
-                            Button("补录", systemImage: "plus") { openEditor(.now) }
-                                .disabled(!model.loaded || model.working)
+                            if recordsBackdropDay == nil {
+                                Button("补录", systemImage: "plus") { openEditor(.now) }
+                                    .disabled(!model.loaded || model.working)
+                            }
                         }
                 }
             }
@@ -177,16 +177,6 @@ private struct AttendanceHome: View {
                 Text("备份")
             } footer: {
                 Text("导入会合并记录。网页、安卓版和旧打卡快捷指令的 JSON 都可通过「文件」导入。")
-            }
-            Section("诊断") {
-                Button("下滑关闭对照", systemImage: "arrow.down.to.line") {
-                    let currentDay = WorkTime.day(.now)
-                    let recordedDay = model.log.dates.last {
-                        $0 <= currentDay && model.log.entryCount(on: $0) > 0
-                    }
-                    dismissalTestDay = DaySelection(key: recordedDay ?? currentDay)
-                }
-                .disabled(!model.loaded || model.working)
             }
         }
         .scrollContentBackground(.hidden)
@@ -245,36 +235,6 @@ private struct AttendanceHome: View {
     private func exportCSV(_ month: String, _ rows: [String]) {
         let csv = (["日期,打卡次数,加班秒数"] + rows).joined(separator: "\r\n")
         prepareExport(Data(("\u{FEFF}" + csv + "\r\n").utf8), type: .commaSeparatedText, name: "overtime-\(month)")
-    }
-}
-
-private struct SheetDismissalTestPage: View {
-    let day: String
-    let open: () -> Void
-    let close: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("对照日期")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text(day)
-                    .font(.attendanceNumber(.title2, weight: .semibold))
-                Button("打开打卡明细", action: open)
-                    .buttonStyle(.borderedProminent)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(24)
-            .background(Color(uiColor: .systemBackground))
-            .navigationTitle("下滑关闭对照")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("退出测试", action: close)
-                }
-            }
-        }
     }
 }
 
