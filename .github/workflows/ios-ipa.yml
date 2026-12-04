@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v6
       - name: Verify Xcode and test the attendance core
@@ -34,7 +34,7 @@ jobs:
           if-no-files-found: error
 
   report-preview:
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v6
       - name: Install XcodeGen
@@ -64,6 +64,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: success()
         with:
-          name: overtime-ios-report-preview
+          name: overtime-tracker-preview
           path: ${{ runner.temp }}/report-preview
           if-no-files-found: error

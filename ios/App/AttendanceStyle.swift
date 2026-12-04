@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import UIKit
 
@@ -16,6 +17,7 @@ enum AttendanceStyle {
     static let heroBottom = color(light: 0xE5EFE4, dark: 0x253C30)
     static let controlFill = color(light: 0xA8D5B9, dark: 0x9ACCB0)
     static let controlInk = color(light: 0x173C2C, dark: 0x142F23)
+    static let danger = color(light: 0x9C4F49, dark: 0xE2AAA4)
     static let heat = [
         color(light: 0xEDF1ED, dark: 0x25392D), color(light: 0xD5E7DA, dark: 0x36583F),
         color(light: 0xAFD1B9, dark: 0x4B7855), color(light: 0x6AAB87, dark: 0x72A67F),
@@ -66,6 +68,17 @@ struct AttendanceBackdrop: View {
         .ignoresSafeArea()
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+}
+
+/// 弹层内的半透明装饰层。保留主页面的大圆环、渐变和实时渲染，
+/// 同时让系统 sheet 的 Liquid Glass 材质透出来。
+struct SheetBackdrop: View {
+    var body: some View {
+        AttendanceBackdrop()
+            .opacity(0.5)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -204,11 +217,28 @@ extension View {
     }
 }
 
+private final class AttendanceDateFormatterCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var formatters: [String: DateFormatter] = [:]
+
+    func string(from date: Date, template: String) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let formatter = formatters[template] {
+            return formatter.string(from: date)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_Hans_CN")
+        formatter.calendar = WorkTime.calendar
+        formatter.timeZone = WorkTime.zone
+        formatter.setLocalizedDateFormatFromTemplate(template)
+        formatters[template] = formatter
+        return formatter.string(from: date)
+    }
+}
+
+private let attendanceDateFormatterCache = AttendanceDateFormatterCache()
+
 func attendanceDate(_ date: Date, template: String) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "zh_Hans_CN")
-    formatter.calendar = WorkTime.calendar
-    formatter.timeZone = WorkTime.zone
-    formatter.setLocalizedDateFormatFromTemplate(template)
-    return formatter.string(from: date)
+    attendanceDateFormatterCache.string(from: date, template: template)
 }

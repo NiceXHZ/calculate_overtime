@@ -7,7 +7,7 @@ enum SharedAttendance {
     static let widgetKind = "AttendanceClock"
 
     private static var groupIdentifier: String? {
-        // AltStore writes the provisioned identifiers after re-signing the IPA.
+        // AltStore 会在重新签名 IPA 后写入实际的 App Group 标识。
         let altGroups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
         let configured = Bundle.main.object(forInfoDictionaryKey: "OvertimeAppGroup") as? String
         let candidates = altGroups + [configured].compactMap { $0 }
@@ -69,7 +69,7 @@ struct WidgetClockInIntent: AppIntent {
             Logger(subsystem: "com.nicexhz.overtime", category: "Widget")
                 .error("Could not persist widget result: \(error.localizedDescription, privacy: .private)")
         }
-        // WidgetKit refreshes this widget after the intent completes.
+        // Intent 完成后让 WidgetKit 刷新小组件。
         SharedAttendance.refreshWidgets()
         return .result()
     }

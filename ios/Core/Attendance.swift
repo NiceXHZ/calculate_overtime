@@ -22,12 +22,12 @@ enum AttendanceError: LocalizedError {
 
 enum WorkTime {
     static let zone = TimeZone(identifier: "Asia/Shanghai")!
-    static var calendar: Calendar {
+    static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
+        calendar.timeZone = WorkTime.zone
         calendar.firstWeekday = 2
         return calendar
-    }
+    }()
 
     static func day(_ date: Date) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
@@ -59,7 +59,7 @@ enum WorkTime {
     static func detailTime(_ date: Date) -> String {
         let timeWithSeconds = time(date, includesSeconds: true)
         let fraction = (milliseconds(date) % 1000 + 1000) % 1000
-        return fraction == 0 ? timeWithSeconds : timeWithSeconds + String(format: ".%03lld", fraction)
+        return timeWithSeconds + String(format: ".%03lld", fraction)
     }
 
     static func duration(_ seconds: Int) -> String {
@@ -160,7 +160,7 @@ struct AttendanceLog: Equatable, Sendable {
                 if actualDay == key { return milliseconds }
                 if repairRoundedMidnight, case .integer = value,
                    date == WorkTime.calendar.date(byAdding: .day, value: 1, to: start) {
-                    // Earlier iOS builds could round the final fraction of this day up to midnight.
+                    // 早期 iOS 版本可能把当天最后一个带小数的时间进位到午夜。
                     relocated[actualDay, default: []].append(milliseconds)
                     return nil
                 }

@@ -101,6 +101,7 @@ extension ReportSharingTests {
         XCTAssertTrue(delete.isHittable, "The first punch must be reachable without scrolling")
         XCTAssertLessThan(delete.frame.maxY, app.frame.maxY - 8)
         XCTAssertTrue(["凌晨", "上午", "中午", "下午", "晚上"].contains { delete.label.contains($0) })
+        XCTAssertTrue(delete.label.contains("."), "Punch times should show milliseconds")
         let snapshot = XCTAttachment(screenshot: app.screenshot())
         snapshot.name = "day-detail-periods"
         snapshot.lifetime = .keepAlways

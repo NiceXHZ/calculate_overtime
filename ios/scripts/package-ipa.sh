@@ -19,7 +19,7 @@ app="$work_dir/Payload/Overtime.app"
 ditto "$work_dir/derived/Build/Products/Release-iphoneos/Overtime.app" "$app"
 extension="$app/PlugIns/OvertimeWidget.appex"
 
-# AltStore uses the unlocalized name to register the app and its widget with Apple.
+# AltStore 使用未本地化名称向 Apple 注册 App 和小组件。
 for bundle in "$app" "$extension"; do
     registration_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$bundle/Info.plist")
     if ! LC_ALL=C grep -Eq '^[A-Za-z0-9]+( [A-Za-z0-9]+)*$' <<< "$registration_name"; then
@@ -29,7 +29,7 @@ for bundle in "$app" "$extension"; do
     /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$bundle/zh-Hans.lproj/InfoPlist.strings" >/dev/null
 done
 
-# Embed the intended capabilities so AltStore can read and re-sign both targets.
+# 写入需要的能力配置，便于 AltStore 读取并重新签名两个目标。
 group=$(/usr/libexec/PlistBuddy -c 'Print :OvertimeAppGroup' "$app/Info.plist")
 extension_group=$(/usr/libexec/PlistBuddy -c 'Print :OvertimeAppGroup' "$extension/Info.plist")
 [[ "$group" == group.* && "$group" == "$extension_group" ]]

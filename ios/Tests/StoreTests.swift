@@ -179,6 +179,13 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(try shared.load().contains(time))
     }
 
+    func testDetailTimeAlwaysShowsMilliseconds() throws {
+        let date = try XCTUnwrap(WorkTime.start("2026-12-04"))
+            .addingTimeInterval(9 * 3600 + 5 * 60 + 7)
+        XCTAssertEqual(WorkTime.detailTime(date), "09:05:07.000")
+        XCTAssertEqual(WorkTime.detailTime(WorkTime.date(WorkTime.milliseconds(date) + 259)), "09:05:07.259")
+    }
+
     func testPunchPeriodsUseBeijingTime() throws {
         let parser = ISO8601DateFormatter()
         let checks: [(String, PunchPeriod)] = [

@@ -32,7 +32,7 @@ struct MonthlyReportShareView: View {
                         .frame(maxWidth: .infinity, minHeight: 180)
                 }
             }
-            .background { AttendanceBackdrop() }
+            .background { SheetBackdrop() }
             .navigationTitle("月报图片")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
