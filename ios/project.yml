@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.2.1"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "1.3"
+    CURRENT_PROJECT_VERSION: "6"
     OVERTIME_APP_GROUP: group.com.nicexhz.overtime
     TARGETED_DEVICE_FAMILY: "1"
 targets:
@@ -31,6 +31,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         OvertimeAppGroup: $(OVERTIME_APP_GROUP)
         UILaunchScreen: {}
+        NSPhotoLibraryAddUsageDescription: 将你选择的加班月报图片保存到照片。
     dependencies:
       - target: OvertimeWidget
         embed: true
@@ -55,8 +56,24 @@ targets:
         OvertimeAppGroup: $(OVERTIME_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  OvertimeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.nicexhz.overtime.uitests
+        TEST_TARGET_NAME: Overtime
+    dependencies:
+      - target: Overtime
 schemes:
   Overtime:
     build:
       targets:
         Overtime: all
+        OvertimeUITests: [test]
+    test:
+      targets:
+        - OvertimeUITests

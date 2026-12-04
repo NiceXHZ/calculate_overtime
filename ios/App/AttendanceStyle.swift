@@ -64,12 +64,15 @@ struct AttendanceBackdrop: View {
 struct AttendanceCard<Content: View>: View {
     let highlighted: Bool
     let horizontalPadding: CGFloat
+    let usesMaterial: Bool
     let content: Content
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    init(highlighted: Bool = false, horizontalPadding: CGFloat = 16, @ViewBuilder content: () -> Content) {
+    init(highlighted: Bool = false, horizontalPadding: CGFloat = 16, usesMaterial: Bool = true,
+         @ViewBuilder content: () -> Content) {
         self.highlighted = highlighted
         self.horizontalPadding = horizontalPadding
+        self.usesMaterial = usesMaterial
         self.content = content()
     }
 
@@ -93,8 +96,8 @@ struct AttendanceCard<Content: View>: View {
                             }
                             .clipShape(shape)
                     } else {
-                        shape.fill(AttendanceStyle.surface.opacity(reduceTransparency ? 1 : 0.73))
-                        if !reduceTransparency { shape.fill(.ultraThinMaterial).opacity(0.28) }
+                        shape.fill(AttendanceStyle.surface.opacity(reduceTransparency || !usesMaterial ? 1 : 0.73))
+                        if !reduceTransparency && usesMaterial { shape.fill(.ultraThinMaterial).opacity(0.28) }
                     }
                 }
             }
@@ -103,7 +106,7 @@ struct AttendanceCard<Content: View>: View {
                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
                     .allowsHitTesting(false)
             }
-            .shadow(color: AttendanceStyle.ink.opacity(reduceTransparency ? 0 : 0.07), radius: 16, x: 0, y: 8)
+            .shadow(color: AttendanceStyle.ink.opacity(reduceTransparency || !usesMaterial ? 0 : 0.07), radius: 16, x: 0, y: 8)
     }
 }
 

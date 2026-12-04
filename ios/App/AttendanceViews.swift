@@ -275,52 +275,45 @@ struct RecordsView: View {
 
 struct DayDetail: View {
     @Environment(\.dismiss) private var dismiss
-    let key: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let key: String
     let entries: [PunchRow]
     let overtime: Int
     let working: Bool
     let add: () -> Void
     let remove: (Date) -> Void
-    @State private var removing: Date?
+    @State private var deleting: Int64?
 
     var body: some View {
-        let countsByTime = Dictionary(grouping: entries, by: \.id.milliseconds).mapValues(\.count)
+        let times = Dictionary(grouping: entries, by: \.id.milliseconds)
+            .map { TimeRow(id: $0.key, count: $0.value.count) }
+            .sorted { $0.id < $1.id }
+        let byPeriod = Dictionary(grouping: times, by: \.period)
         NavigationStack {
             List {
                 Section("当日概览") {
-                    LabeledContent("打卡次数", value: "\(entries.count) 次")
-                    LabeledContent("累计加班", value: WorkTime.duration(overtime))
+                    LabeledContent("打卡次数", value: "\(entries.count) 次").monospacedDigit()
+                    LabeledContent("累计加班", value: WorkTime.duration(overtime)).monospacedDigit()
                 }
-                Section("打卡明细") {
-                    if entries.isEmpty {
+                if times.isEmpty {
+                    Section("打卡明细") {
                         ContentUnavailableView("这天没有打卡", systemImage: "clock")
                             .listRowBackground(Color.clear)
                     }
-                    ForEach(countsByTime.keys.sorted(), id: \.self) { milliseconds in
-                        let date = WorkTime.date(milliseconds)
-                        let count = countsByTime[milliseconds, default: 1]
-                        LabeledContent {
-                            if count > 1 { Text("\(count) 笔").foregroundStyle(AttendanceStyle.muted) }
-                        } label: {
-                            Label(WorkTime.detailTime(date), systemImage: "clock")
-                                .monospacedDigit()
-                        }
-                        .swipeActions(allowsFullSwipe: false) {
-                            Button(count > 1 ? "删除一笔" : "删除", systemImage: "trash") { removing = date }
-                                .tint(.red)
-                                .disabled(working)
-                        }
-                        .accessibilityAction(named: Text("删除一笔打卡")) {
-                            if !working { removing = date }
+                }
+                ForEach(PunchPeriod.allCases, id: \.self) { period in
+                    if let rows = byPeriod[period] {
+                        Section(period.rawValue) {
+                            ForEach(rows) { row in timeRow(row) }
                         }
                     }
                 }
             }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: entries.map(\.id))
+            .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: entries.map(\.id))
+            .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: deleting)
             .scrollContentBackground(.hidden)
             .background { AttendanceBackdrop() }
-            .navigationTitle(key)
+            .navigationTitle("打卡明细 · " + key)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
@@ -329,15 +322,84 @@ struct DayDetail: View {
                         .disabled(working || key > WorkTime.day(.now))
                 }
             }
-            .confirmationDialog("删除这次打卡？", isPresented: Binding(
-                get: { removing != nil },
-                set: { if !$0 { removing = nil } }
-            ), titleVisibility: .visible, presenting: removing) { date in
-                Button("删除 \(WorkTime.detailTime(date)) 的一笔打卡", role: .destructive) {
-                    remove(date)
+        }
+    }
+
+    private func timeRow(_ row: TimeRow) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(WorkTime.detailTime(row.time))
+                    .font(.system(.body, design: .monospaced).weight(.medium))
+                    .foregroundStyle(AttendanceStyle.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("打卡时间 \(WorkTime.detailTime(row.time))")
+                if row.count > 1 {
+                    Text("×\(row.count)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(AttendanceStyle.muted)
+                        .accessibilityLabel("同一时间 \(row.count) 笔")
                 }
+                Button {
+                    deleting = deleting == row.id ? nil : row.id
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.subheadline)
+                        .foregroundStyle(AttendanceStyle.muted)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("删除 \(WorkTime.detailTime(row.time)) 的打卡")
+                .accessibilityIdentifier("punch-delete-button")
+                .disabled(working)
+            }
+            .padding(.leading, 12)
+            if deleting == row.id {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("删除 \(WorkTime.detailTime(row.time)) 的一笔打卡？")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(AttendanceStyle.ink)
+                    HStack(spacing: 16) {
+                        Button { deleting = nil } label: {
+                            Text("取消").frame(minWidth: 44, minHeight: 44)
+                        }
+                        .foregroundStyle(AttendanceStyle.muted)
+                        Button(role: .destructive) {
+                            deleting = nil
+                            remove(row.time)
+                        } label: {
+                            Text("确认删除").fontWeight(.semibold).frame(minWidth: 44, minHeight: 44)
+                        }
+                        .accessibilityIdentifier("confirm-inline-delete")
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.footnote)
+                    .frame(minHeight: 44, alignment: .leading)
+                }
+                .padding(.top, 9)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(AttendanceStyle.soft, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.bottom, 8)
+                .transition(.opacity)
+                .disabled(working)
             }
         }
+        .swipeActions(allowsFullSwipe: false) {
+            Button("删除", systemImage: "trash") { deleting = row.id }
+                .tint(.red)
+                .disabled(working)
+        }
+        .accessibilityAction(named: Text("删除一笔打卡")) {
+            if !working { deleting = row.id }
+        }
+    }
+
+    private struct TimeRow: Identifiable {
+        let id: Int64
+        let count: Int
+        var time: Date { WorkTime.date(id) }
+        var period: PunchPeriod { PunchPeriod(time: time) }
     }
 }
 
@@ -371,295 +433,5 @@ struct EntryEditor: View {
             }
         }
         .interactiveDismissDisabled(working)
-    }
-}
-
-struct StatisticsView: View {
-    let log: AttendanceLog
-    let holidays: [String: Bool]
-    let cutoff: Int
-    let select: (String) -> Void
-    let loadYear: (String) async -> Void
-    let export: (String, [String]) -> Void
-
-    @AppStorage("attendanceHaptics") private var haptics = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var textSize
-    @State private var month = WorkTime.calendar.dateInterval(of: .month, for: .now)!.start
-
-    private var monthKey: String { String(WorkTime.day(month).prefix(7)) }
-    private var year: String { String(monthKey.prefix(4)) }
-    private var monthDays: [String] {
-        let calendar = WorkTime.calendar
-        return (calendar.range(of: .day, in: .month, for: month) ?? 1..<1).compactMap { day in
-            calendar.date(byAdding: .day, value: day - 1, to: month).map(WorkTime.day)
-        }
-    }
-
-    var body: some View {
-        let recorded = monthDays.filter { log.entryCount(on: $0) > 0 }
-        let total = recorded.reduce(0) { $0 + overtime($1) }
-        let overtimeDays = recorded.filter { overtime($0) > 0 }.count
-        let punches = recorded.reduce(0) { $0 + log.entryCount(on: $1) }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 15) {
-                AttendanceHeading(title: "加班", accent: "月报")
-                monthChooser
-                summary(total: total, recordedDays: recorded.count, overtimeDays: overtimeDays, punches: punches)
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: month)
-                AttendanceCard(horizontalPadding: 5) {
-                    VStack(alignment: .leading, spacing: 13) {
-                        Label("月历热力图", systemImage: "calendar")
-                            .font(.headline)
-                            .foregroundStyle(AttendanceStyle.ink)
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.horizontal, 11)
-                        calendarGrid
-                        heatLegend.padding(.horizontal, 11)
-                        if !holidays.keys.contains(where: { $0.hasPrefix(year + "-") }) {
-                            Text("暂无该年节假日数据，暂按星期计算。")
-                                .font(.footnote)
-                                .foregroundStyle(AttendanceStyle.muted)
-                                .padding(.horizontal, 11)
-                        }
-                    }
-                }
-                monthRhythm(recorded)
-            }
-            .attendancePage()
-        }
-        .navigationTitle("统计")
-        .navigationBarTitleDisplayMode(.inline)
-        .background { AttendanceBackdrop() }
-        .toolbar {
-            Button("导出当月 CSV", systemImage: "square.and.arrow.up") {
-                export(monthKey, recorded.map { "\($0),\(log.entries(on: $0).count),\(overtime($0))" })
-            }
-            .disabled(recorded.isEmpty)
-        }
-        .task(id: year) { await loadYear(year) }
-        .sensoryFeedback(trigger: month) { _, _ in haptics ? .selection : nil }
-    }
-
-    private func monthRhythm(_ recorded: [String]) -> some View {
-        let startOffset = (WorkTime.calendar.component(.weekday, from: month) + 5) % 7
-        let daysByWeek = Dictionary(grouping: monthDays.enumerated()) { ($0.offset + startOffset) / 7 }
-        let totals = daysByWeek.keys.sorted().map { week in
-            (daysByWeek[week] ?? []).reduce(0) { $0 + overtime($1.element) }
-        }
-        let maximum = max(totals.max() ?? 0, 1)
-        let busiest = recorded.max { overtime($0) < overtime($1) }
-        return AttendanceCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Label("每周加班", systemImage: "chart.bar")
-                    .font(.headline)
-                    .foregroundStyle(AttendanceStyle.ink)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(Array(totals.enumerated()), id: \.offset) { item in
-                    VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent("第 \(item.offset + 1) 周", value: WorkTime.duration(item.element))
-                            .font(.footnote.monospacedDigit())
-                            .foregroundStyle(AttendanceStyle.muted)
-                        ProgressView(value: Double(item.element) / Double(maximum))
-                            .tint(AttendanceStyle.tint)
-                            .accessibilityHidden(true)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                if let busiest, let date = WorkTime.start(busiest), overtime(busiest) > 0 {
-                    Divider()
-                    Button {
-                        select(busiest)
-                    } label: {
-                        Label("最多的一天 · \(attendanceDate(date, template: "MMMMd"))", systemImage: "arrow.up.right")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(minHeight: 44)
-                    }
-                    .accessibilityHint(WorkTime.duration(overtime(busiest)))
-                }
-            }
-        }
-    }
-
-    private var monthChooser: some View {
-        let currentMonth = WorkTime.calendar.dateInterval(of: .month, for: .now)?.start
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                monthControl
-                Spacer(minLength: 0)
-                if let currentMonth, currentMonth != month {
-                    Button("回到本月") { changeMonth(to: currentMonth) }
-                        .font(.footnote.weight(.semibold))
-                        .frame(minHeight: 44)
-                }
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                monthControl
-                if let currentMonth, currentMonth != month {
-                    Button("回到本月") { changeMonth(to: currentMonth) }
-                        .font(.footnote.weight(.semibold))
-                        .frame(minHeight: 44)
-                }
-            }
-        }
-    }
-
-    private var monthControl: some View {
-        HStack(spacing: 0) {
-            monthButton("上个月", symbol: "chevron.left", delta: -1)
-            Label(attendanceDate(month, template: "yyyyMMMM"), systemImage: "calendar")
-                .font(.subheadline.weight(.semibold))
-                .contentTransition(.numericText())
-            monthButton("下个月", symbol: "chevron.right", delta: 1)
-        }
-        .foregroundStyle(AttendanceStyle.ink)
-        .padding(.vertical, 2)
-        .glassEffect(.regular, in: .capsule)
-    }
-
-    private func summary(total: Int, recordedDays: Int, overtimeDays: Int, punches: Int) -> some View {
-        let average = overtimeDays == 0 ? 0 : Double(total) / Double(overtimeDays)
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: textSize.isAccessibilitySize ? 1 : 2)
-        return LazyVGrid(columns: columns, spacing: 10) {
-            metric("本月加班", symbol: "clock", value: hours(Double(total)), unit: "小时",
-                   note: WorkTime.duration(total), highlighted: true)
-            metric("记录天数", symbol: "calendar", value: String(recordedDays), unit: "天", note: "共 \(punches) 次打卡")
-            metric("加班天数", symbol: "sparkle", value: String(overtimeDays), unit: "天")
-            metric("平均加班", symbol: "chart.bar", value: hours(average), unit: "小时 / 天")
-        }
-    }
-
-    private func metric(_ label: String, symbol: String, value: String, unit: String, note: String? = nil,
-                        highlighted: Bool = false) -> some View {
-        AttendanceCard(highlighted: highlighted) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(label).font(.footnote.weight(.medium))
-                    Spacer(minLength: 2)
-                    Image(systemName: symbol).font(.footnote).accessibilityHidden(true)
-                }
-                .foregroundStyle(AttendanceStyle.muted)
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        metricNumber(value, highlighted: highlighted)
-                        Text(unit).font(.caption2).foregroundStyle(AttendanceStyle.muted)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        metricNumber(value, highlighted: highlighted)
-                        Text(unit).font(.caption2).foregroundStyle(AttendanceStyle.muted)
-                    }
-                }
-                if let note {
-                    Text(note).font(.caption2).foregroundStyle(AttendanceStyle.muted)
-                }
-            }
-            .frame(minHeight: 74, alignment: .topLeading)
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    private func metricNumber(_ value: String, highlighted: Bool) -> some View {
-        Text(value)
-            .font(.system(.title, design: .rounded, weight: .bold))
-            .monospacedDigit()
-            .contentTransition(.numericText())
-            .foregroundStyle(highlighted ? AttendanceStyle.tint : AttendanceStyle.ink)
-    }
-
-    private var calendarGrid: some View {
-        let offset = (WorkTime.calendar.component(.weekday, from: month) + 5) % 7
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
-        return LazyVGrid(columns: columns, spacing: 4) {
-            ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { weekday in
-                Text(weekday)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(AttendanceStyle.muted)
-                    .padding(.bottom, 3)
-                    .accessibilityHidden(true)
-            }
-            ForEach(0..<offset, id: \.self) { _ in Color.clear.frame(height: 48).accessibilityHidden(true) }
-            ForEach(Array(monthDays.enumerated()), id: \.element) { item in
-                calendarCell(day: item.offset + 1, key: item.element)
-            }
-        }
-    }
-
-    private func calendarCell(day: Int, key: String) -> some View {
-        let seconds = overtime(key)
-        let count = log.entries(on: key).count
-        let level = heatLevel(seconds)
-        let today = key == WorkTime.day(.now)
-        return Button { select(key) } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(day)").font(.footnote.weight(.semibold)).monospacedDigit()
-                Text(seconds > 0 ? "\(hours(Double(seconds)))h" : count > 0 ? "已记" : "—")
-                    .font(.caption2.weight(seconds > 0 ? .semibold : .regular))
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.55)
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .foregroundStyle(level == 4 ? AttendanceStyle.heatDeepInk : level == 3 ? AttendanceStyle.heatDarkInk : AttendanceStyle.ink)
-            .background(AttendanceStyle.heat[level], in: RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                if today {
-                    RoundedRectangle(cornerRadius: 8).strokeBorder(AttendanceStyle.tint, lineWidth: 1.5)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(key)，\(count) 次打卡，加班 \(WorkTime.duration(seconds))")
-    }
-
-    private var heatLegend: some View {
-        HStack(spacing: 4) {
-            Text("少")
-            ForEach(AttendanceStyle.heat.indices, id: \.self) { index in
-                RoundedRectangle(cornerRadius: 2).fill(AttendanceStyle.heat[index])
-                    .frame(width: 10, height: 10)
-                    .accessibilityHidden(true)
-            }
-            Text("多")
-            Spacer(minLength: 4)
-            Text("点按日期查看记录")
-        }
-        .font(.caption2)
-        .foregroundStyle(AttendanceStyle.muted)
-    }
-
-    private func monthButton(_ label: String, symbol: String, delta: Int) -> some View {
-        Button {
-            if let next = WorkTime.calendar.date(byAdding: .month, value: delta, to: month) { changeMonth(to: next) }
-        } label: {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
-    private func changeMonth(to value: Date) {
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { month = value }
-    }
-
-    private func heatLevel(_ seconds: Int) -> Int {
-        switch seconds {
-        case 0: 0
-        case ..<3600: 1
-        case ..<10800: 2
-        case ..<21600: 3
-        default: 4
-        }
-    }
-
-    private func hours(_ seconds: Double) -> String {
-        (seconds / 3600).formatted(.number.precision(.fractionLength(0...1)))
-    }
-
-    private func overtime(_ key: String) -> Int {
-        log.overtime(on: key, cutoff: cutoff, holiday: holidays[key])
     }
 }

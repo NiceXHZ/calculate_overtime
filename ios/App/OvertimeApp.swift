@@ -52,7 +52,7 @@ private struct AttendanceHome: View {
             }
             Tab("统计", systemImage: "chart.bar", value: TabPage.statistics) {
                 NavigationStack {
-                    StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff,
+                    StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff, todayKey: day, loaded: model.loaded,
                                    select: { selection = DaySelection(key: $0) },
                                    loadYear: { await model.loadHolidays(for: $0) },
                                    export: exportCSV)

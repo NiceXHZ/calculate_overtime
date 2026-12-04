@@ -32,3 +32,38 @@ jobs:
           name: overtime-ios-altstore
           path: ${{ runner.temp }}/overtime-ios/overtime-ios-altstore.ipa
           if-no-files-found: error
+
+  report-preview:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Verify report preview on iPhone Simulator
+        working-directory: ios
+        run: |
+          xcodegen generate
+          device=$(xcrun simctl list devices available iOS -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          for devices in reversed(list(runtimes.values())):
+              phones = [device for device in devices if device["name"].startswith("iPhone")]
+              if phones:
+                  print(phones[0]["udid"])
+                  break')
+          test -n "$device"
+          xcodebuild -project Overtime.xcodeproj -scheme Overtime \
+            -destination "platform=iOS Simulator,id=$device" \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/report-preview.xcresult" \
+            CODE_SIGNING_ALLOWED=NO test
+      - name: Extract report screenshot
+        if: success()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/report-preview.xcresult" \
+            --output-path "$RUNNER_TEMP/report-preview"
+      - uses: actions/upload-artifact@v6
+        if: success()
+        with:
+          name: overtime-ios-report-preview
+          path: ${{ runner.temp }}/report-preview
+          if-no-files-found: error

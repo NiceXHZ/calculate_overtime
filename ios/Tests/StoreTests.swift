@@ -179,6 +179,31 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(try shared.load().contains(time))
     }
 
+    func testPunchPeriodsUseBeijingTime() throws {
+        let parser = ISO8601DateFormatter()
+        let checks: [(String, PunchPeriod)] = [
+            ("2026-12-03T16:00:00Z", .overnight), ("2026-12-03T22:00:00Z", .morning),
+            ("2026-12-04T04:00:00Z", .noon), ("2026-12-04T06:00:00Z", .afternoon),
+            ("2026-12-04T10:00:00Z", .evening)
+        ]
+        for (text, expected) in checks {
+            XCTAssertEqual(PunchPeriod(time: try XCTUnwrap(parser.date(from: text))), expected)
+        }
+    }
+
+    func testMonthlyReportUsesOneSetOfTotalsForCalendarWeeksAndCSV() throws {
+        let log = try AttendanceLog(data: Data(#"{"2026-12-04":{"entries":["2026-12-04T09:00:00+08:00","2026-12-04T18:30:00+08:00"]},"2026-12-05":{"entries":["2026-12-05T09:00:00+08:00","2026-12-05T11:00:00+08:00"]},"2027-01-01":{"entries":[]}}"#.utf8))
+        let first = try XCTUnwrap(WorkTime.start("2026-12-01"))
+        let report = MonthlyReport(month: first, todayKey: "2026-12-04", log: log, cutoff: 1050, holidays: ["2026-12-05": true])
+        XCTAssertEqual(report.days.count, 31)
+        XCTAssertEqual(report.recordedDayCount, 2)
+        XCTAssertEqual(report.totalSeconds, 10800)
+        XCTAssertEqual(report.weekTotals.reduce(0, +), report.totalSeconds)
+        XCTAssertEqual(report.busiest?.key, "2026-12-05")
+        XCTAssertEqual(report.csvRows, ["2026-12-04,2,3600", "2026-12-05,2,7200"])
+        XCTAssertEqual(report.days.filter(\.isToday).map(\.key), ["2026-12-04"])
+    }
+
     func testHolidayOverrideAndWorkdayCutoff() throws {
         let raw = Data(#"{"2026-12-04":{"entries":["2026-12-04T09:00:00+08:00","2026-12-04T18:30:00+08:00"]}}"#.utf8)
         let log = try AttendanceLog(data: raw)
