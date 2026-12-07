@@ -149,9 +149,13 @@ private struct ClockWidgetView: View {
                 recentRecords
             }
         case .systemMedium:
-            HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .center, spacing: 11) {
                 latestPunch
                     .frame(maxWidth: .infinity, alignment: .leading)
+                Rectangle()
+                    .fill(accent.opacity(0.2))
+                    .frame(width: 1, height: 42)
+                    .accessibilityHidden(true)
                 metricRows
                     .frame(maxWidth: .infinity)
             }
@@ -184,18 +188,17 @@ private struct ClockWidgetView: View {
         VStack(spacing: 2) {
             ForEach(metrics) { metric in
                 HStack(spacing: 4) {
-                    Text(metric.label).font(.caption2.weight(.semibold))
+                    Text(metric.label)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(accent.opacity(0.84))
                     Spacer(minLength: 2)
-                    Text(metric.value).font(.attendanceNumber(.caption2, weight: .bold))
+                    Text(metric.value).font(.attendanceNumber(.caption, weight: .bold))
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .accessibilityElement(children: .combine)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
         .invalidatableContent()
     }
 
@@ -203,8 +206,10 @@ private struct ClockWidgetView: View {
         HStack(spacing: 8) {
             ForEach(metrics) { metric in
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(metric.value).font(.attendanceNumber(.subheadline, weight: .bold))
-                    Text(metric.label).font(.caption2.weight(.semibold))
+                    Text(metric.value).font(.attendanceNumber(.headline, weight: .bold))
+                    Text(metric.label)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(accent.opacity(0.84))
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -233,6 +238,7 @@ private struct ClockWidgetView: View {
                     Text("次数").frame(minWidth: 32, alignment: .trailing)
                 }
                 .font(.caption2.weight(.semibold))
+                .foregroundStyle(accent.opacity(0.8))
                 .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     ForEach(recentDays) { day in
@@ -260,36 +266,59 @@ private struct ClockWidgetView: View {
     }
 
     private var latestPunch: some View {
-        let status = statusMessage
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Label(status.text, systemImage: status.symbol)
-                    .contentTransition(.opacity)
-                if family == .systemLarge, let date = latestDate {
+        let centered = family == .systemSmall
+        return VStack(alignment: centered ? .center : .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                statusLabel
+                if family == .systemLarge, let date = latestContext {
                     Spacer(minLength: 4)
-                    Text(date).font(.caption.weight(.semibold))
+                    contextLine(date)
                 }
             }
-            .font(.caption.weight(.bold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
             if let latest = entry.summary?.latest {
-                Text(WorkTime.time(latest, includesSeconds: true))
-                    .font(.attendanceNumber(.title2, weight: .heavy))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .contentTransition(.numericText())
-                    .widgetAccentable()
+                clockTime(latest)
             }
             if let context = compactContext {
-                Text(context)
-                    .font(.caption2.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                contextLine(context)
             }
         }
+        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
         .accessibilityElement(children: .combine)
         .invalidatableContent()
+    }
+
+    private var statusLabel: some View {
+        let status = statusMessage
+        return HStack(spacing: 4) {
+            Image(systemName: status.symbol).accessibilityHidden(true)
+            Text(status.text)
+        }
+        .font(.caption2.weight(.bold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .contentTransition(.opacity)
+    }
+
+    private func clockTime(_ date: Date) -> some View {
+        let clock = WorkTime.time(date, includesSeconds: true, showsPeriod: false)
+        let minutes = Text(String(clock.dropLast(3)))
+            .font(.attendanceNumber(.title2, weight: .heavy))
+        let seconds = Text(String(clock.suffix(3)))
+            .font(.attendanceNumber(.caption, weight: .semibold))
+            .foregroundColor(accent.opacity(0.82))
+        return Text("\(minutes)\(seconds)")
+            .lineLimit(1)
+            .minimumScaleFactor(0.72)
+            .contentTransition(.numericText())
+            .widgetAccentable()
+    }
+
+    private func contextLine(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(accent.opacity(0.84))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
     }
 
     private var latestDate: String? {
@@ -302,14 +331,22 @@ private struct ClockWidgetView: View {
     private var compactContext: String? {
         switch family {
         case .systemLarge: return nil
-        case .systemMedium: return latestDate
+        case .systemMedium: return latestContext
         default:
             guard let summary = entry.summary else { return nil }
             if let latestDate, latestDate != "今天" {
-                return "\(latestDate) · 今日 \(summary.todayCount) 次"
+                return latestContext
             }
-            return "今天 · \(summary.todayCount) 次"
+            if let latest = summary.latest {
+                return "\(PunchPeriod(time: latest).rawValue) · 今日 \(summary.todayCount) 次"
+            }
+            return "今日 \(summary.todayCount) 次"
         }
+    }
+
+    private var latestContext: String? {
+        guard let latest = entry.summary?.latest, let latestDate else { return nil }
+        return "\(latestDate) · \(PunchPeriod(time: latest).rawValue)"
     }
 
     private var statusMessage: (text: String, symbol: String) {
