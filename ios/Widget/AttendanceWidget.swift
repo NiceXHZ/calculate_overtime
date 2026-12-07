@@ -135,119 +135,126 @@ private struct ClockWidgetView: View {
     }
 
     private var smallBody: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("最近打卡").font(.caption.weight(.bold))
-            lastTime
-            status
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 8) {
+            latestPunch
+            clockButton
+        }
+        .frame(maxHeight: .infinity, alignment: .center)
+    }
+
+    private var mediumBody: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            punchHeader
+            metrics
+        }
+        .frame(maxHeight: .infinity, alignment: .center)
+    }
+
+    private var largeBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            punchHeader
+            metrics
+            recentRecords
+        }
+        .frame(maxHeight: .infinity, alignment: .center)
+    }
+
+    private var punchHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            latestPunch
+                .frame(maxWidth: .infinity, alignment: .leading)
             clockButton
         }
     }
 
-    private var mediumBody: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("最近打卡").font(.caption.weight(.bold))
-                    lastTime
-                }
-                Spacer(minLength: 6)
-                clockButton
-            }
-            status
-            Divider()
-            HStack(spacing: 7) {
-                metric("今日打卡", value: "\((entry.summary?.todayCount ?? 0)) 次")
-                metric("本月记录", value: "\((entry.summary?.monthDays ?? 0)) 天")
-            }
-            .invalidatableContent()
+    private var metrics: some View {
+        HStack(spacing: 8) {
+            metric("今日打卡", count: entry.summary?.todayCount, unit: "次")
+            metric("本月天数", count: entry.summary?.monthDays, unit: "天")
+            metric("本月打卡", count: entry.summary?.monthCount, unit: "次")
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
+        .invalidatableContent()
     }
 
-    private var largeBody: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("最近打卡", systemImage: "clock").font(.subheadline.weight(.bold))
-                    lastTime
-                }
-                Spacer(minLength: 6)
-                clockButton
-            }
-            status
-            HStack(spacing: 6) {
-                metric("今日打卡", value: "\((entry.summary?.todayCount ?? 0)) 次")
-                metric("本月记录", value: "\((entry.summary?.monthDays ?? 0)) 天")
-                metric("本月打卡", value: "\((entry.summary?.monthCount ?? 0)) 次")
-            }
-            .padding(9)
-            .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
-            .invalidatableContent()
-            VStack(alignment: .leading, spacing: 5) {
-                Text("最近记录").font(.subheadline.weight(.bold))
-                let recentDays = entry.summary?.recentDays ?? []
-                if recentDays.isEmpty {
-                    Text(entry.available ? "打卡后会显示日期和时间" : "打开 App 检查记录")
-                        .font(.caption.weight(.medium))
-                }
-                ForEach(recentDays) { day in
-                    HStack(spacing: 6) {
-                        Text(day.id == entry.dayKey ? "今天" : String(day.id.suffix(5)))
-                            .font(.attendanceNumber(.caption, weight: .bold))
-                            .frame(minWidth: 36, alignment: .leading)
-                        Spacer(minLength: 0)
-                        Text(WorkTime.timeRange(from: day.first, through: day.last))
-                            .font(.attendanceNumber(.caption, weight: .semibold))
-                            .layoutPriority(1)
-                        Text("\(day.count) 次")
-                            .font(.attendanceNumber(.caption, weight: .bold))
-                            .frame(minWidth: 32, alignment: .trailing)
+    private var recentRecords: some View {
+        let recentDays = entry.summary?.recentDays ?? []
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("最近记录").font(.subheadline.weight(.bold))
+            if recentDays.isEmpty {
+                Text(entry.available ? "打卡后会显示最近的日期、时段和次数" : "打开 App 检查记录")
+                    .font(.caption.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(recentDays) { day in
+                        HStack(spacing: 8) {
+                            Text(day.id == entry.dayKey ? "今天" : String(day.id.suffix(5)))
+                                .font(.attendanceNumber(.caption, weight: .bold))
+                                .frame(width: 42, alignment: .leading)
+                            Text(WorkTime.timeRange(from: day.first, through: day.last))
+                                .font(.attendanceNumber(.caption, weight: .semibold))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text("\(day.count) 次")
+                                .font(.attendanceNumber(.caption, weight: .bold))
+                                .frame(minWidth: 32, alignment: .trailing)
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .frame(minHeight: 28, maxHeight: 38)
+                        .accessibilityElement(children: .combine)
+                        if day.id != recentDays.last?.id { Divider() }
                     }
-                    .font(.caption)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.78)
-                    if day.id != recentDays.last?.id { Divider() }
                 }
             }
-            .invalidatableContent()
         }
+        .invalidatableContent()
     }
 
-    private var lastTime: some View {
-        Text(entry.summary?.latest.map { WorkTime.time($0, includesSeconds: true) } ?? "—")
-            .font(.attendanceNumber(.title2, weight: .heavy))
-            .lineLimit(1)
-            .minimumScaleFactor(0.65)
-            .contentTransition(.numericText())
-            .widgetAccentable()
-            .invalidatableContent()
-    }
-
-    private var status: some View {
-        Label(statusMessage.text, systemImage: statusMessage.symbol)
-            .font(.caption.weight(.bold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .contentTransition(.opacity)
-            .invalidatableContent()
+    private var latestPunch: some View {
+        let status = statusMessage
+        return VStack(alignment: .leading, spacing: 3) {
+            Label(status.text, systemImage: status.symbol)
+                .font(.caption.weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .contentTransition(.opacity)
+            if let latest = entry.summary?.latest {
+                Text(WorkTime.time(latest, includesSeconds: true))
+                    .font(.attendanceNumber(.title2, weight: .heavy))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .contentTransition(.numericText())
+                    .widgetAccentable()
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .invalidatableContent()
     }
 
     private var statusMessage: (text: String, symbol: String) {
         if let feedback = entry.feedback {
             switch feedback.kind {
-            case .recorded: return ("已打卡 · \(WorkTime.time(feedback.time, includesSeconds: true))", "checkmark.circle.fill")
+            case .recorded: return ("已打卡", "checkmark.circle.fill")
             case .duplicate: return ("刚刚已打卡", "clock.badge.checkmark")
             case .failed: return ("保存失败，请打开 App", "exclamationmark.circle")
             }
         }
         if !entry.available { return ("记录不可用，请打开 App", "exclamationmark.circle") }
-        if let last = entry.summary?.latest { return (WorkTime.day(last), "calendar") }
-        return ("暂无记录", "clock")
+        if let last = entry.summary?.latest {
+            let day = WorkTime.day(last)
+            let date = day == entry.dayKey ? "今天" : String(day.suffix(5))
+            return ("最近打卡 · " + date, "clock")
+        }
+        return ("暂无打卡", "clock")
     }
 
-    private func metric(_ label: String, value: String) -> some View {
+    private func metric(_ label: String, count: Int?, unit: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.attendanceNumber(.subheadline, weight: .bold))
+            Text(count.map { "\($0) \(unit)" } ?? "—")
+                .font(.attendanceNumber(.subheadline, weight: .bold))
             Text(label).font(.caption2.weight(.semibold))
         }
         .lineLimit(1)
@@ -268,7 +275,7 @@ private struct ClockWidgetView: View {
             .font(.callout.weight(.bold))
             .foregroundStyle(buttonInk)
             .padding(.horizontal, 14)
-            .frame(minWidth: family == .systemSmall ? 70 : 96, minHeight: 46)
+            .frame(minWidth: family == .systemSmall ? 70 : 112, minHeight: family == .systemSmall ? 52 : 55)
             .frame(maxWidth: family == .systemSmall ? .infinity : nil)
             .background(buttonFill, in: capsule)
             .overlay { capsule.strokeBorder(buttonRim).allowsHitTesting(false) }
