@@ -106,6 +106,36 @@ private struct ClockProvider: TimelineProvider {
 
 }
 
+private struct ClockWidgetLayout: Layout {
+    private let minimumGap: CGFloat = 7
+    private let upperShare: CGFloat = 0.382
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let contentProposal = ProposedViewSize(width: width, height: nil)
+        let height = proposal.height ?? subviews.reduce(2 * minimumGap) {
+            $0 + $1.sizeThatFits(contentProposal).height
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let fullWidth = ProposedViewSize(width: bounds.width, height: nil)
+        let buttonHeight = subviews[1].sizeThatFits(fullWidth).height
+        let informationRoom = max(0, bounds.height - buttonHeight - 2 * minimumGap)
+        let informationHeight = min(subviews[0].sizeThatFits(fullWidth).height, informationRoom)
+        let remaining = informationRoom - informationHeight
+        let topOffset = remaining * upperShare
+        let buttonGap = minimumGap + (remaining - topOffset) / 2
+        let informationTop = bounds.minY + topOffset
+
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: informationTop), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: informationHeight))
+        subviews[1].place(at: CGPoint(x: bounds.midX, y: informationTop + informationHeight + buttonGap),
+                          anchor: .top, proposal: fullWidth)
+    }
+}
+
 private struct ClockWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var renderingMode
@@ -114,13 +144,10 @@ private struct ClockWidgetView: View {
     let entry: ClockEntry
 
     var body: some View {
-        VStack(spacing: 0) {
+        ClockWidgetLayout {
             information
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Spacer(minLength: 7)
             clockButton
-                .layoutPriority(1)
-            Spacer(minLength: 7)
         }
         .padding(.top, family == .systemLarge ? margins.top : min(margins.top, 12))
         .padding(.leading, margins.leading)
@@ -143,7 +170,7 @@ private struct ClockWidgetView: View {
     private var information: some View {
         switch family {
         case .systemLarge:
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 8) {
                 latestPunch
                 metricCards
                 recentRecords
@@ -185,7 +212,7 @@ private struct ClockWidgetView: View {
     }
 
     private var metricRows: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 4) {
             ForEach(metrics) { metric in
                 HStack(spacing: 4) {
                     Text(metric.label)
@@ -205,7 +232,7 @@ private struct ClockWidgetView: View {
     private var metricCards: some View {
         HStack(spacing: 8) {
             ForEach(metrics) { metric in
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(metric.value).font(.attendanceNumber(.headline, weight: .bold))
                     Text(metric.label)
                         .font(.caption2.weight(.medium))
@@ -225,7 +252,7 @@ private struct ClockWidgetView: View {
 
     private var recentRecords: some View {
         let recentDays = entry.summary?.recentDays ?? []
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 5) {
             Text("最近记录").font(.subheadline.weight(.bold))
             if recentDays.isEmpty {
                 Text(entry.available ? "打卡后会显示最近的日期、时段和次数" : "打开 App 检查记录")
@@ -255,7 +282,7 @@ private struct ClockWidgetView: View {
                         }
                         .lineLimit(1)
                         .minimumScaleFactor(0.78)
-                        .frame(minHeight: 21, maxHeight: 28)
+                        .frame(minHeight: 22, maxHeight: 28)
                         .accessibilityElement(children: .combine)
                         if day.id != recentDays.last?.id { Divider() }
                     }
@@ -266,8 +293,7 @@ private struct ClockWidgetView: View {
     }
 
     private var latestPunch: some View {
-        let centered = family == .systemSmall
-        return VStack(alignment: centered ? .center : .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 statusLabel
                 if family == .systemLarge, let date = latestContext {
@@ -282,7 +308,7 @@ private struct ClockWidgetView: View {
                 contextLine(context)
             }
         }
-        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .invalidatableContent()
     }
