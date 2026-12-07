@@ -109,17 +109,22 @@ private struct ClockProvider: TimelineProvider {
 private struct ClockWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.widgetContentMargins) private var margins
     @Environment(\.colorScheme) private var scheme
     let entry: ClockEntry
 
     var body: some View {
-        Group {
-            switch family {
-            case .systemLarge: largeBody
-            case .systemMedium: mediumBody
-            default: smallBody
-            }
+        VStack(spacing: 0) {
+            information
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 7)
+            clockButton
+                .layoutPriority(1)
+            Spacer(minLength: 7)
         }
+        .padding(.top, family == .systemLarge ? margins.top : min(margins.top, 12))
+        .padding(.leading, margins.leading)
+        .padding(.trailing, margins.trailing)
         .foregroundStyle(accent)
         .containerBackground(for: .widget) {
             LinearGradient(colors: [backgroundTop, backgroundBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -134,60 +139,101 @@ private struct ClockWidgetView: View {
         }
     }
 
-    private var smallBody: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    @ViewBuilder
+    private var information: some View {
+        switch family {
+        case .systemLarge:
+            VStack(alignment: .leading, spacing: 7) {
+                latestPunch
+                metricCards
+                recentRecords
+            }
+        case .systemMedium:
+            HStack(alignment: .center, spacing: 10) {
+                latestPunch
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                metricRows
+                    .frame(maxWidth: .infinity)
+            }
+        default:
             latestPunch
-            clockButton
-        }
-        .frame(maxHeight: .infinity, alignment: .center)
-    }
-
-    private var mediumBody: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            punchHeader
-            metrics
-        }
-        .frame(maxHeight: .infinity, alignment: .center)
-    }
-
-    private var largeBody: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            punchHeader
-            metrics
-            recentRecords
-        }
-        .frame(maxHeight: .infinity, alignment: .center)
-    }
-
-    private var punchHeader: some View {
-        HStack(alignment: .center, spacing: 10) {
-            latestPunch
-                .frame(maxWidth: .infinity, alignment: .leading)
-            clockButton
         }
     }
 
-    private var metrics: some View {
+    private struct Metric: Identifiable {
+        let label: String
+        let value: String
+
+        var id: String { label }
+
+        init(_ label: String, count: Int?, unit: String) {
+            self.label = label
+            value = count.map { "\($0) \(unit)" } ?? "—"
+        }
+    }
+
+    private var metrics: [Metric] {
+        [
+            Metric("今日打卡", count: entry.summary?.todayCount, unit: "次"),
+            Metric("本月天数", count: entry.summary?.monthDays, unit: "天"),
+            Metric("本月打卡", count: entry.summary?.monthCount, unit: "次")
+        ]
+    }
+
+    private var metricRows: some View {
+        VStack(spacing: 2) {
+            ForEach(metrics) { metric in
+                HStack(spacing: 4) {
+                    Text(metric.label).font(.caption2.weight(.semibold))
+                    Spacer(minLength: 2)
+                    Text(metric.value).font(.attendanceNumber(.caption2, weight: .bold))
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
+        .invalidatableContent()
+    }
+
+    private var metricCards: some View {
         HStack(spacing: 8) {
-            metric("今日打卡", count: entry.summary?.todayCount, unit: "次")
-            metric("本月天数", count: entry.summary?.monthDays, unit: "天")
-            metric("本月打卡", count: entry.summary?.monthCount, unit: "次")
+            ForEach(metrics) { metric in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(metric.value).font(.attendanceNumber(.subheadline, weight: .bold))
+                    Text(metric.label).font(.caption2.weight(.semibold))
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
         .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
         .invalidatableContent()
     }
 
     private var recentRecords: some View {
         let recentDays = entry.summary?.recentDays ?? []
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 4) {
             Text("最近记录").font(.subheadline.weight(.bold))
             if recentDays.isEmpty {
                 Text(entry.available ? "打卡后会显示最近的日期、时段和次数" : "打开 App 检查记录")
                     .font(.caption.weight(.medium))
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             } else {
+                HStack(spacing: 8) {
+                    Text("日期").frame(width: 42, alignment: .leading)
+                    Text("打卡时段").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("次数").frame(minWidth: 32, alignment: .trailing)
+                }
+                .font(.caption2.weight(.semibold))
+                .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     ForEach(recentDays) { day in
                         HStack(spacing: 8) {
@@ -203,7 +249,7 @@ private struct ClockWidgetView: View {
                         }
                         .lineLimit(1)
                         .minimumScaleFactor(0.78)
-                        .frame(minHeight: 28, maxHeight: 38)
+                        .frame(minHeight: 21, maxHeight: 28)
                         .accessibilityElement(children: .combine)
                         if day.id != recentDays.last?.id { Divider() }
                     }
@@ -215,12 +261,18 @@ private struct ClockWidgetView: View {
 
     private var latestPunch: some View {
         let status = statusMessage
-        return VStack(alignment: .leading, spacing: 3) {
-            Label(status.text, systemImage: status.symbol)
-                .font(.caption.weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .contentTransition(.opacity)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Label(status.text, systemImage: status.symbol)
+                    .contentTransition(.opacity)
+                if family == .systemLarge, let date = latestDate {
+                    Spacer(minLength: 4)
+                    Text(date).font(.caption.weight(.semibold))
+                }
+            }
+            .font(.caption.weight(.bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
             if let latest = entry.summary?.latest {
                 Text(WorkTime.time(latest, includesSeconds: true))
                     .font(.attendanceNumber(.title2, weight: .heavy))
@@ -229,9 +281,35 @@ private struct ClockWidgetView: View {
                     .contentTransition(.numericText())
                     .widgetAccentable()
             }
+            if let context = compactContext {
+                Text(context)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
         }
         .accessibilityElement(children: .combine)
         .invalidatableContent()
+    }
+
+    private var latestDate: String? {
+        guard let latest = entry.summary?.latest else { return nil }
+        let day = WorkTime.day(latest)
+        if day == entry.dayKey { return "今天" }
+        return day.prefix(4) == entry.dayKey.prefix(4) ? String(day.suffix(5)) : day
+    }
+
+    private var compactContext: String? {
+        switch family {
+        case .systemLarge: return nil
+        case .systemMedium: return latestDate
+        default:
+            guard let summary = entry.summary else { return nil }
+            if let latestDate, latestDate != "今天" {
+                return "\(latestDate) · 今日 \(summary.todayCount) 次"
+            }
+            return "今天 · \(summary.todayCount) 次"
+        }
     }
 
     private var statusMessage: (text: String, symbol: String) {
@@ -243,24 +321,8 @@ private struct ClockWidgetView: View {
             }
         }
         if !entry.available { return ("记录不可用，请打开 App", "exclamationmark.circle") }
-        if let last = entry.summary?.latest {
-            let day = WorkTime.day(last)
-            let date = day == entry.dayKey ? "今天" : String(day.suffix(5))
-            return ("最近打卡 · " + date, "clock")
-        }
+        if entry.summary?.latest != nil { return ("最近打卡", "clock") }
         return ("暂无打卡", "clock")
-    }
-
-    private func metric(_ label: String, count: Int?, unit: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(count.map { "\($0) \(unit)" } ?? "—")
-                .font(.attendanceNumber(.subheadline, weight: .bold))
-            Text(label).font(.caption2.weight(.semibold))
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     private var clockButton: some View {
@@ -326,5 +388,6 @@ struct AttendanceWidget: Widget {
         .configurationDisplayName("加班打卡")
         .description("查看最近打卡与记录统计，在桌面直接打卡。")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .contentMarginsDisabled()
     }
 }
