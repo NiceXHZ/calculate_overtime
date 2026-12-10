@@ -13,6 +13,8 @@ struct StatisticsView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var month = WorkTime.calendar.dateInterval(of: .month, for: .now)!.start
     @State private var updatedReport: ReportOutput?
 
@@ -61,19 +63,20 @@ struct StatisticsView: View {
     }
 
     private var reportContent: some View {
+        let expanded = widthClass == .regular && !textSize.isAccessibilitySize
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 AttendanceHeading(title: "加班", accent: "月报", detail: "按月查看打卡与加班分布", kicker: "MONTHLY REPORT")
                 monthChooser
                 if let report = currentReport {
-                    MonthlyReportContent(report: report, select: select)
+                    MonthlyReportContent(report: report, select: select, usesColumns: expanded)
                         .transition(.opacity)
                 } else {
                     ProgressView("计算月报")
                         .frame(maxWidth: .infinity, minHeight: 150)
                 }
             }
-            .attendancePage()
+            .attendancePage(expanded: expanded)
         }
         .background { AttendanceBackdrop() }
     }
@@ -151,29 +154,43 @@ struct StatisticsView: View {
 struct MonthlyReportContent: View {
     let report: MonthlyReport
     let select: ((String) -> Void)?
+    var usesColumns = false
     private var liveMaterial: Bool { select != nil }
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            summary
-            AttendanceCard(horizontalPadding: 5, usesMaterial: liveMaterial) {
-                VStack(alignment: .leading, spacing: 13) {
-                    reportSection("这一月的节奏", kicker: "MONTHLY RHYTHM", symbol: "calendar")
+        let layout = usesColumns
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 15))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 15))
+        layout {
+            VStack(alignment: .leading, spacing: 15) {
+                summary
+                monthCalendar
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 15) {
+                monthlyGlance
+                monthRhythm
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var monthCalendar: some View {
+        AttendanceCard(horizontalPadding: 5, usesMaterial: liveMaterial) {
+            VStack(alignment: .leading, spacing: 13) {
+                reportSection("这一月的节奏", kicker: "MONTHLY RHYTHM", symbol: "calendar")
+                    .padding(.horizontal, 11)
+                calendarGrid
+                Divider().overlay(AttendanceStyle.line.opacity(0.5)).padding(.horizontal, 11)
+                heatLegend.padding(.horizontal, 11)
+                if !report.hasHolidayData {
+                    Label("暂无该年节假日数据，暂按星期计算 · 北京时间", systemImage: "globe.asia.australia")
+                        .font(.caption)
+                        .foregroundStyle(AttendanceStyle.muted)
                         .padding(.horizontal, 11)
-                    calendarGrid
-                    Divider().overlay(AttendanceStyle.line.opacity(0.5)).padding(.horizontal, 11)
-                    heatLegend.padding(.horizontal, 11)
-                    if !report.hasHolidayData {
-                        Label("暂无该年节假日数据，暂按星期计算 · 北京时间", systemImage: "globe.asia.australia")
-                            .font(.caption)
-                            .foregroundStyle(AttendanceStyle.muted)
-                            .padding(.horizontal, 11)
-                    }
                 }
             }
-            monthlyGlance
-            monthRhythm
         }
     }
 

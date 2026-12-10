@@ -50,6 +50,8 @@ open Overtime.xcodeproj
 
 ### iPhone 验收
 
+使用 Xcode 27.1 或以上的 iPhone Duo 模拟器验收折叠切换。内屏宽度充足时，「今天」并排显示打卡操作与明细，「统计」并排显示月历与分析。折回外屏或启用无障碍字号时检查单栏阅读，并确认当前标签、月份和正在填写的补录仍在。再检查横屏时的补录滚动，以及系统导航栏和折痕附近的控件可用性。普通 iPhone 按下方清单回归。[Apple 的 iPhone Duo 适配指南](https://developer.apple.com/iphone-duo/prepare/)
+
 build 33 已完成 Xcode 构建和 IPA 检查，App 与小组件的版本、最低系统和 App Group 一致。28 项 iOS 核心测试通过，用户已在新手机确认首次打卡成功。
 
 1. 通过 AltStore 安装并保留扩展。在没有历史记录的手机上打开 App，确认可以打第一笔，再添加主屏幕小组件。

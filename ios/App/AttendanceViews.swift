@@ -28,6 +28,8 @@ struct TodayView: View {
     let details: () -> Void
     let loadYear: (String) async -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var timeline: PreparedDayRows?
 
     var body: some View {
@@ -36,45 +38,25 @@ struct TodayView: View {
         let count = input.timestamps.count
         let latest = input.timestamps.last
         let preparedTimeline = timeline?.input.day == day ? timeline?.rows : nil
+        let expanded = widthClass == .regular && !textSize.isAccessibilitySize
+        let layout = expanded
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 AttendanceHeading(title: "今日", accent: "打卡", detail: attendanceDate(today, template: "MMMMdEEEE"),
                                   kicker: "ATTENDANCE")
-                AttendanceCard(highlighted: true) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Label("最近打卡", systemImage: "clock")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(AttendanceStyle.muted)
-                        if let latest {
-                            Text(WorkTime.time(WorkTime.date(latest)))
-                                .font(.attendanceNumber(.largeTitle, weight: .bold))
-                                .foregroundStyle(AttendanceStyle.tint)
-                                .contentTransition(.numericText())
-                        } else {
-                            Text("今天还没有打卡")
-                                .font(.title2.weight(.semibold))
-                                .foregroundStyle(AttendanceStyle.ink)
-                        }
-                        GlassEffectContainer(spacing: 6) {
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 10) {
-                                    clockButton
-                                    addButton
-                                }
-                                VStack(spacing: 8) {
-                                    clockButton
-                                    addButton
-                                }
-                            }
-                        }
-                        .padding(.top, 4)
+                layout {
+                    VStack(alignment: .leading, spacing: 16) {
+                        punchCard(latest: latest)
+                        dayOverview(day, count: count)
                     }
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: latest)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    todayTimeline(count: preparedTimeline?.punchCount ?? count, sections: preparedTimeline?.sections)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                dayOverview(day, count: count)
-                todayTimeline(count: preparedTimeline?.punchCount ?? count, sections: preparedTimeline?.sections)
             }
-            .attendancePage()
+            .attendancePage(expanded: expanded)
         }
         .background { AttendanceBackdrop() }
         .navigationTitle("今天")
@@ -85,6 +67,40 @@ struct TodayView: View {
             let prepared = await PreparedDayRows.prepare(input)
             guard !Task.isCancelled else { return }
             timeline = prepared
+        }
+    }
+
+    private func punchCard(latest: Int64?) -> some View {
+        AttendanceCard(highlighted: true) {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("最近打卡", systemImage: "clock")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AttendanceStyle.muted)
+                if let latest {
+                    Text(WorkTime.time(WorkTime.date(latest)))
+                        .font(.attendanceNumber(.largeTitle, weight: .bold))
+                        .foregroundStyle(AttendanceStyle.tint)
+                        .contentTransition(.numericText())
+                } else {
+                    Text("今天还没有打卡")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(AttendanceStyle.ink)
+                }
+                GlassEffectContainer(spacing: 6) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            clockButton
+                            addButton
+                        }
+                        VStack(spacing: 8) {
+                            clockButton
+                            addButton
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: latest)
         }
     }
 
@@ -823,6 +839,7 @@ struct DayDetail: View {
 }
 
 struct EntryEditorSheet: View {
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var fieldsHeight: CGFloat = 178
     let date: Date
@@ -835,7 +852,7 @@ struct EntryEditorSheet: View {
             EntryEditor(date: date, working: working, save: save, close: close,
                         onHeightChange: { fieldsHeight = $0 })
         }
-        .presentationDetents([textSize.isAccessibilitySize ? .large : .height(fieldsHeight + 56)])
+        .presentationDetents([textSize.isAccessibilitySize || heightClass == .compact ? .large : .height(fieldsHeight + 56)])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(working)
     }
@@ -847,6 +864,7 @@ struct EntryEditor: View {
         case cancelled
     }
 
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.dynamicTypeSize) private var textSize
     @State var date: Date
     var lockedDay: Date? = nil
@@ -857,7 +875,7 @@ struct EntryEditor: View {
 
     var body: some View {
         Group {
-            if textSize.isAccessibilitySize {
+            if textSize.isAccessibilitySize || heightClass == .compact {
                 ScrollView { fields }
                     .scrollBounceBehavior(.basedOnSize)
             } else {
@@ -915,6 +933,7 @@ struct EntryEditor: View {
             .frame(minHeight: 62)
             .accessibilityIdentifier("entry-editor-time")
         }
+        .frame(maxWidth: 520)
         .datePickerStyle(.compact)
         .font(.title3)
         .padding(.horizontal, 16)

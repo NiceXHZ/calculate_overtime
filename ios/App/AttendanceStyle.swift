@@ -209,8 +209,8 @@ struct AttendanceIcon: View {
 }
 
 extension View {
-    func attendancePage() -> some View {
-        frame(maxWidth: 630)
+    func attendancePage(expanded: Bool = false) -> some View {
+        frame(maxWidth: expanded ? 880 : 630)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity)
