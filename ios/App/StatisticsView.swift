@@ -64,7 +64,7 @@ struct StatisticsView: View {
 
     private var reportContent: some View {
         let expanded = widthClass == .regular && !textSize.isAccessibilitySize
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 AttendanceHeading(title: "加班", accent: "月报", detail: "按月查看打卡与加班分布", kicker: "MONTHLY REPORT")
                 monthChooser
