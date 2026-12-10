@@ -1,6 +1,6 @@
 # 加班统计工具 · iOS
 
-当前正式版是 **1.4.13（build 32）**，需要 iOS 27 或以上。原生 SwiftUI 应用使用 Liquid Glass 标签栏、工具栏、弹层和打卡按钮，沿用网页端的绿色时钟图标。支持深浅色、大字体、VoiceOver 和系统「减少动态效果」。打卡、补录和删除按处理结果反馈。App 添加的触感可在「设置」关闭，原生系统控件的触感遵循 iOS 设置。
+当前正式版是 **1.4.14（build 33）**，需要 iOS 27 或以上。原生 SwiftUI 应用使用 Liquid Glass 标签栏、工具栏、弹层和打卡按钮，沿用网页端的绿色时钟图标。支持深浅色、大字体、VoiceOver 和系统「减少动态效果」。打卡、补录和删除按处理结果反馈。App 添加的触感可在「设置」关闭，原生系统控件的触感遵循 iOS 设置。
 
 - **今天**　按北京时间打卡，查看分时段明细和加班概览，或撤销本次打卡。时间采用 12 小时制，小时补零。
 - **记录**　按月浏览有记录的月份，按日期或星期搜索全部历史，补录或删除打卡。
@@ -11,11 +11,11 @@
 
 工作日和休息日的统计口径见[数据格式与规则](../docs/DATA_FORMAT.md)。记录在本机保存；联网只用于更新公开节假日数据。旧版快捷指令保存到 iCloud Drive 的 JSON 可以手动导入，导入后使用 App 内置的快捷指令动作继续打卡。
 
-1.4.13 重新排列三种小组件。时分为主，秒数和日期为辅，打卡结果只显示状态文字。信息区左对齐、行距放宽，底部按钮上下等距。[iOS 更新记录](CHANGELOG.md)
+1.4.14 修复新装时缺少本地记录文件的报错。首次打开即可开始打卡，第一笔会自动创建记录文件。[iOS 更新记录](CHANGELOG.md)
 
 ## 使用 AltStore Classic 安装
 
-在发布页的 **Assets** 下载 `overtime-tracker-1.4.13.ipa`。同页提供 `SHA256SUMS.txt` 供校验。[1.4.13 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.13)
+在发布页的 **Assets** 下载 `overtime-tracker-1.4.14.ipa`。同页提供 `SHA256SUMS.txt` 供校验。[1.4.14 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.14)
 
 在 AltStore Classic 的「My Apps」打开对应的 IPA。如果出现扩展选项，选择 **Keep App Extensions** 以保留小组件。先启动 App，再添加主屏幕小组件或快捷指令。AltStore 注册使用英文基础名称，简体中文系统会显示「加班统计工具」。
 
@@ -31,7 +31,7 @@
 
 `iOS IPA` 可在 Actions 手动运行，或由 iOS 源码及工作流的相关提交触发。它使用 Xcode 27 构建、打包并上传 `overtime-tracker-ios` 工件，工件压缩包里是带版本号的 IPA。下载工件后先解压。核心测试和模拟器测试按需在本地执行。
 
-1.4.13 正式版使用 build 32 IPA。[构建记录](https://github.com/NiceXHZ/calculate_overtime/actions/runs/47743004989)
+1.4.14 正式版使用 build 33 IPA。[构建记录](https://github.com/NiceXHZ/calculate_overtime/actions/runs/48514732210)
 
 ## 本地开发
 
@@ -50,9 +50,9 @@ open Overtime.xcodeproj
 
 ### iPhone 验收
 
-build 32 已完成 Xcode 构建和 IPA 检查，App 与小组件的版本、最低系统和 App Group 一致。本地 iOS 核心测试 27 项通过，并检查了六组尺寸下的按钮留距计算。实际文字排版、着色模式、触感和系统分享仍需真机验收。
+build 33 已完成 Xcode 构建和 IPA 检查，App 与小组件的版本、最低系统和 App Group 一致。28 项 iOS 核心测试通过，用户已在新手机确认首次打卡成功。
 
-1. 通过 AltStore 安装并保留扩展，首次启动后添加主屏幕小组件。
+1. 通过 AltStore 安装并保留扩展。在没有历史记录的手机上打开 App，确认可以打第一笔，再添加主屏幕小组件。
 2. 分别在 App、主屏幕小组件和「快捷指令」打卡，确认三处读取同一份记录，三秒内重复操作只保存一次。
 3. 验证小组件按下状态、成功／重复提示、最近打卡时间刷新，以及 App 触感开关和撤销反馈。当天有多笔记录时，从日明细删除中间一笔，确认列表只移除选中的时间，删除确认紧贴对应记录下方。点明细右上角补录，在同一弹层完成或取消后回到该天。
 4. 断网测试打卡、补录和统计，通过「文件」导入原来的 JSON，再导出备份检查记录。

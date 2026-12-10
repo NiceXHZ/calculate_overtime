@@ -2,10 +2,11 @@
 
 本文件汇总 iOS 端近期修复和已知限制。版本号以 `ios/project.yml` 为准。
 
-## 1.4.14（build 33，待发布）
+## 1.4.14（build 33）
 
 - 修复首次安装时因本地 `attendance.json` 尚未创建而弹出错误的问题。新安装可打开空记录并在第一次打卡时创建记录文件。
 - 新增回归检查，覆盖全新记录目录、首次打卡及尝试导入不存在的备份。
+- 28 项核心测试通过，用户已在新手机验证首次打卡成功。正式包对应提交 `b04c290`。[GitHub Release 与 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.14)
 
 ## 1.4.13（build 32）
 
