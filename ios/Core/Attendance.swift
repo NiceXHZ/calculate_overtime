@@ -327,11 +327,10 @@ struct AttendanceStore: Sendable {
     }
 
     func merge(contentsOf url: URL) throws -> Mutation {
-        try merge(readBounded(url))
+        try merge(readBounded(FileHandle(forReadingFrom: url)))
     }
 
-    private func readBounded(_ url: URL) throws -> Data {
-        let file = try FileHandle(forReadingFrom: url)
+    private func readBounded(_ file: FileHandle) throws -> Data {
         defer { try? file.close() }
 
         var data = Data()
@@ -408,8 +407,14 @@ struct AttendanceStore: Sendable {
     }
 
     private func read() throws -> AttendanceLog {
-        do { return try AttendanceLog(data: readBounded(file), repairRoundedMidnight: true) }
-        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return AttendanceLog() }
+        let fd = open(file.path, O_RDONLY)
+        guard fd >= 0 else {
+            let code = errno
+            if code == ENOENT { return AttendanceLog() }
+            throw AttendanceError.system(code)
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        return try AttendanceLog(data: readBounded(handle), repairRoundedMidnight: true)
     }
 
     private func locked<T>(_ action: () throws -> T) throws -> T {

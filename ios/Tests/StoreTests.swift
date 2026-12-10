@@ -3,6 +3,23 @@ import XCTest
 @testable import OvertimeCore
 
 final class StoreTests: XCTestCase {
+    func testFreshStoreLoadsEmptyAndCreatesFileOnFirstPunch() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AttendanceStore(directory: directory)
+        let file = directory.appendingPathComponent("attendance.json")
+        let date = try XCTUnwrap(WorkTime.start("2026-12-04"))
+
+        XCTAssertEqual(try store.load(), AttendanceLog())
+        XCTAssertEqual(try store.widgetSnapshot().log, AttendanceLog())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertThrowsError(try store.merge(contentsOf: directory.appendingPathComponent("missing-backup.json")))
+
+        XCTAssertTrue(try store.clockIn(at: date))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(try store.load().entries(on: "2026-12-04"), [date])
+    }
+
     func testRapidTapsAndShanghaiDay() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
