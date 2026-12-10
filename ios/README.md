@@ -1,6 +1,6 @@
 # 加班统计工具 · iOS
 
-当前正式版是 **1.4.14（build 33）**，需要 iOS 27 或以上。原生 SwiftUI 应用使用 Liquid Glass 标签栏、工具栏、弹层和打卡按钮，沿用网页端的绿色时钟图标。支持深浅色、大字体、VoiceOver 和系统「减少动态效果」。打卡、补录和删除按处理结果反馈。App 添加的触感可在「设置」关闭，原生系统控件的触感遵循 iOS 设置。
+当前正式版是 **1.4.15（build 34）**，需要 iOS 27 或以上。原生 SwiftUI 应用使用 Liquid Glass 标签栏、工具栏、弹层和打卡按钮，沿用网页端的绿色时钟图标。支持深浅色、大字体、VoiceOver 和系统「减少动态效果」。打卡、补录和删除按处理结果反馈。App 添加的触感可在「设置」关闭，原生系统控件的触感遵循 iOS 设置。
 
 - **今天**　按北京时间打卡，查看分时段明细和加班概览，或撤销本次打卡。时间采用 12 小时制，小时补零。
 - **记录**　按月浏览有记录的月份，按日期或星期搜索全部历史，补录或删除打卡。
@@ -11,11 +11,11 @@
 
 工作日和休息日的统计口径见[数据格式与规则](../docs/DATA_FORMAT.md)。记录在本机保存；联网只用于更新公开节假日数据。旧版快捷指令保存到 iCloud Drive 的 JSON 可以手动导入，导入后使用 App 内置的快捷指令动作继续打卡。
 
-1.4.14 修复新装时缺少本地记录文件的报错。首次打开即可开始打卡，第一笔会自动创建记录文件。[iOS 更新记录](CHANGELOG.md)
+1.4.15 为 iPhone Duo 增加宽屏双栏。「今天」并排显示打卡操作和明细，「统计」并排显示月历和分析。普通 iPhone 窄屏、Duo 外屏和无障碍大字模式使用单栏。[iOS 更新记录](CHANGELOG.md)
 
 ## 使用 AltStore Classic 安装
 
-在发布页的 **Assets** 下载 `overtime-tracker-1.4.14.ipa`。同页提供 `SHA256SUMS.txt` 供校验。[1.4.14 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.14)
+在发布页的 **Assets** 下载 `overtime-tracker-1.4.15.ipa`。同页提供 `SHA256SUMS.txt` 供校验。[1.4.15 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.15)
 
 在 AltStore Classic 的「My Apps」打开对应的 IPA。如果出现扩展选项，选择 **Keep App Extensions** 以保留小组件。先启动 App，再添加主屏幕小组件或快捷指令。AltStore 注册使用英文基础名称，简体中文系统会显示「加班统计工具」。
 
@@ -31,7 +31,7 @@
 
 `iOS IPA` 可在 Actions 手动运行，或由 iOS 源码及工作流的相关提交触发。它使用 Xcode 27 构建、打包并上传 `overtime-tracker-ios` 工件，工件压缩包里是带版本号的 IPA。下载工件后先解压。核心测试和模拟器测试按需在本地执行。
 
-1.4.14 正式版使用 build 33 IPA。[构建记录](https://github.com/NiceXHZ/calculate_overtime/actions/runs/48514732210)
+1.4.15 正式版使用 build 34 IPA。[构建记录](https://github.com/NiceXHZ/calculate_overtime/actions/runs/48521578373)
 
 ## 本地开发
 
@@ -52,7 +52,7 @@ open Overtime.xcodeproj
 
 使用 Xcode 27.1 或以上的 iPhone Duo 模拟器验收折叠切换。内屏宽度充足时，「今天」并排显示打卡操作与明细，「统计」并排显示月历与分析。折回外屏或启用无障碍字号时检查单栏阅读，并确认当前标签、月份和正在填写的补录仍在。再检查横屏时的补录滚动，以及系统导航栏和折痕附近的控件可用性。普通 iPhone 按下方清单回归。[Apple 的 iPhone Duo 适配指南](https://developer.apple.com/iphone-duo/prepare/)
 
-build 33 已完成 Xcode 构建和 IPA 检查，App 与小组件的版本、最低系统和 App Group 一致。28 项 iOS 核心测试通过，用户已在新手机确认首次打卡成功。
+build 34 已完成 Xcode 构建和 IPA 检查，28 项 iOS 核心测试通过。用户已在普通 iPhone 上试用并确认正常，Duo 的折叠切换和系统侧栏仍待设备验证。
 
 1. 通过 AltStore 安装并保留扩展。在没有历史记录的手机上打开 App，确认可以打第一笔，再添加主屏幕小组件。
 2. 分别在 App、主屏幕小组件和「快捷指令」打卡，确认三处读取同一份记录，三秒内重复操作只保存一次。

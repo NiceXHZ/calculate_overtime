@@ -2,10 +2,11 @@
 
 本文件汇总 iOS 端近期修复和已知限制。版本号以 `ios/project.yml` 为准。
 
-## 1.4.15（build 34，试用）
+## 1.4.15（build 34）
 
 - iPhone Duo 大屏上，「今天」和「统计」支持双栏。普通 iPhone 窄屏、Duo 外屏和无障碍大字模式使用单栏。
 - 纵向空间较小时补录表单可以滚动。月报导出的图片使用单栏版式。
+- 28 项核心测试通过，用户已在普通 iPhone 上确认试用正常。正式包对应提交 `94ace13`。[GitHub Release 与 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.15)
 
 ## 1.4.14（build 33）
 

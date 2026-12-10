@@ -6,7 +6,7 @@
 
 | 使用方式 | 入口 | 要求 |
 | --- | --- | --- |
-| iOS 正式版 | [下载 1.4.14 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.14) | iOS 27 及以上，使用 AltStore Classic 安装 |
+| iOS 正式版 | [下载 1.4.15 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.15) | iOS 27 及以上，使用 AltStore Classic 安装 |
 | Android 应用 | [下载 0.3.6 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.3.6) | Android 8.0 及以上 |
 | 网页工具 | [在线使用](https://calculate-overtime.vercel.app/) | 现代浏览器，无需安装 |
 | 独立 iOS 快捷指令 | [安装打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc) | 写入 iCloud Drive 的 JSON，可手动导入各端 |
@@ -19,7 +19,7 @@
 
 ### 原生 iOS
 
-1. 从发布页的 **Assets** 下载 `overtime-tracker-1.4.14.ipa`。[1.4.14 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.14)
+1. 从发布页的 **Assets** 下载 `overtime-tracker-1.4.15.ipa`。[1.4.15 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.15)
 2. 在 AltStore Classic 的「My Apps」导入 IPA。出现扩展选项时选 **Keep App Extensions**，以便添加主屏幕小组件。
 3. 安装后打开 App。可在主屏幕添加小组件，也可在「快捷指令」中添加「记录打卡」动作。重装或更换签名账号前，先从设置导出完整 JSON。
 
