@@ -118,3 +118,30 @@ extension ReportSharingTests {
         XCTAssertTrue(delete.exists, "Canceling a backfill should return to the selected day's punches")
     }
 }
+
+extension ReportSharingTests {
+    @MainActor
+    func testLatestRecoveryCanBeCancelledAndReopened() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-UITestTab", "settings"]
+        app.launch()
+        let latest = app.buttons["restore-latest"]
+        for _ in 0..<4 where !latest.isHittable { app.swipeUp() }
+        XCTAssertTrue(latest.isHittable)
+        let replace = app.buttons["用最近有效副本替换"]
+        for _ in 0..<2 {
+            latest.tap()
+            XCTAssertTrue(replace.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["用所选文件替换"].exists)
+            let cancel = app.buttons["取消"].firstMatch
+            if cancel.isHittable {
+                cancel.tap()
+            } else {
+                // A popover can omit its cancel button. Tap outside it.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.1)).tap()
+            }
+            XCTAssertTrue(replace.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(latest.isEnabled)
+        }
+    }
+}

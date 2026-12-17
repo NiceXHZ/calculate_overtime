@@ -191,9 +191,18 @@ final class AttendanceModel {
             let result = try Self.readExternal(url) { try store.merge(contentsOf: $0) }
             if result.changed { SharedAttendance.refreshWidgets() }
             return result
-        } apply: { _ in
+        } apply: { changed in
             pendingUndo = nil
-            report("已合并打卡记录", feedback: .success)
+            report(changed ? "已合并打卡记录" : "没有需要合并的新记录", feedback: .success)
+        }
+    }
+
+    private struct ReloadAfterRestoreError: LocalizedError {
+        let reason: String
+        let migrationFailed: Bool
+
+        var errorDescription: String? {
+            "备份已写入，但重新载入未完成。请先在设置中点「重新载入」，无需再次恢复。\(reason)"
         }
     }
 
@@ -206,14 +215,20 @@ final class AttendanceModel {
             } else {
                 result = try store.restoreLatest()
             }
-            SharedAttendance.refreshWidgets()
-            // Retry any migration that previously failed on the damaged file.
-            let saved = try SharedAttendance.store(requireGroup: false).load()
-            return (result.changed, saved)
-        } apply: { _ in
+            // Refresh only after retrying any migration of the repaired file.
+            defer { SharedAttendance.refreshWidgets() }
+            do {
+                let saved = try SharedAttendance.store(requireGroup: false).load()
+                return (result.changed, saved)
+            } catch {
+                guard result.changed else { throw error }
+                throw ReloadAfterRestoreError(reason: error.localizedDescription,
+                                              migrationFailed: error is SharedAttendance.StorageIssue)
+            }
+        } apply: { changed in
             pendingUndo = nil
             migrationFailed = false
-            report("已恢复打卡记录", feedback: .success)
+            report(changed ? "已恢复打卡记录" : "备份与本机记录相同，未替换", feedback: .success)
         }
     }
 
@@ -275,6 +290,13 @@ final class AttendanceModel {
             apply(changed)
             return true
         } catch {
+            if let failure = error as? ReloadAfterRestoreError {
+                pendingUndo = nil
+                notice = nil
+                loaded = false
+                route = SharedAttendance.route
+                migrationFailed = failure.migrationFailed && route != .disconnected
+            }
             reportFailure(error)
             return false
         }

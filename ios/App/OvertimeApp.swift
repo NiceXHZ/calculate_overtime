@@ -25,9 +25,10 @@ private struct AttendanceHome: View {
     @State private var noticeDismissals = 0
     @State private var completedExports = 0
     @State private var importing = false
-    @State private var replacing = false
-    @State private var recoveryAction: RecoveryAction?
-    @State private var confirmRecovery = false
+    @State private var choosingRecoveryFile = false
+    @State private var recoveryFile: URL?
+    @State private var confirmLatest = false
+    @State private var confirmContainerSwitch = false
     @State private var exporting = false
     @State private var document: AttendanceDocument?
     @State private var exportType = UTType.json
@@ -78,29 +79,6 @@ private struct AttendanceHome: View {
         .attendanceFeedback(.success, trigger: completedExports)
         .overlay {
             AttendanceSheetPresenter(router: sheetRouter, model: model, cutoff: cutoff)
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-            switch result {
-            case .success(let url):
-                if replacing { askToRecover(.file(url)) }
-                else { Task { await model.importBackup(url) } }
-            case .failure(let error): model.reportFileError(error)
-            }
-        }
-        .confirmationDialog("确认更改打卡存储？", isPresented: $confirmRecovery,
-                            titleVisibility: .visible, presenting: recoveryAction) { action in
-            Button(action.label, role: .destructive) {
-                Task {
-                    switch action {
-                    case .useCurrent: await model.switchContainer()
-                    case .latest: await model.restoreBackup(from: nil)
-                    case .file(let url): await model.restoreBackup(from: url)
-                    }
-                }
-            }
-            Button("取消", role: .cancel) {}
-        } message: { action in
-            Text(action.warning)
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: exportType,
                       defaultFilename: exportName) { result in
@@ -176,10 +154,15 @@ private struct AttendanceHome: View {
             storageSection
             Section {
                 Button("导入 JSON 备份", systemImage: "square.and.arrow.down") {
-                    replacing = false
                     importing = true
                 }
                 .disabled(!model.loaded || model.working)
+                .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+                    switch result {
+                    case .success(let url): Task { await model.importBackup(url) }
+                    case .failure(let error): model.reportFileError(error)
+                    }
+                }
                 Button("导出完整 JSON", systemImage: "square.and.arrow.up") {
                     Task {
                         if let data = await model.exportBackup() {
@@ -208,11 +191,40 @@ private struct AttendanceHome: View {
             if model.route != .disconnected {
                 Section {
                     Button("从 JSON 文件恢复", systemImage: "doc.badge.clock") {
-                        replacing = true
-                        importing = true
+                        choosingRecoveryFile = true
                     }
+                    .accessibilityIdentifier("restore-from-file")
+                    .confirmationDialog("从 JSON 文件恢复？", isPresented: Binding(
+                        get: { recoveryFile != nil },
+                        set: { if !$0 { recoveryFile = nil } }
+                    ), titleVisibility: .visible, presenting: recoveryFile) { url in
+                        Button("用所选文件替换", role: .destructive) {
+                            Task { await model.restoreBackup(from: url) }
+                        }
+                        Button("取消", role: .cancel) {}
+                    } message: { url in
+                        Text("将用「\(url.lastPathComponent)」替换本机记录。文件中没有的打卡将不再显示，建议先导出原件。")
+                    }
+                    .fileImporter(isPresented: $choosingRecoveryFile, allowedContentTypes: [.json]) { result in
+                        switch result {
+                        case .success(let url): recoveryFile = url
+                        case .failure(let error): model.reportFileError(error)
+                        }
+                    }
+                    .attendanceFeedback(trigger: choosingRecoveryFile) { _, opening in opening ? .selection : nil }
+
                     Button("恢复最近一次有效副本", systemImage: "clock.arrow.circlepath") {
-                        askToRecover(.latest)
+                        confirmLatest = true
+                    }
+                    .accessibilityIdentifier("restore-latest")
+                    .confirmationDialog("恢复最近一次有效副本？", isPresented: $confirmLatest,
+                                        titleVisibility: .visible) {
+                        Button("用最近有效副本替换", role: .destructive) {
+                            Task { await model.restoreBackup(from: nil) }
+                        }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text("将用最近有效副本替换本机记录。副本之后的新打卡将不再显示，建议先导出原件。")
                     }
                 } header: {
                     Text("恢复记录")
@@ -237,7 +249,16 @@ private struct AttendanceHome: View {
                 case .local: Text("独立存储 · 小组件无法访问记录")
                 case .disconnected:
                     Text("原共享容器不可用，已暂停写入。请先检查签名账号和 App Group。")
-                    Button("改用当前存储") { askToRecover(.useCurrent) }
+                    Button("改用当前存储") { confirmContainerSwitch = true }
+                        .confirmationDialog("确认改用当前存储？", isPresented: $confirmContainerSwitch,
+                                            titleVisibility: .visible) {
+                            Button("改用当前存储", role: .destructive) {
+                                Task { await model.switchContainer() }
+                            }
+                            Button("取消", role: .cancel) {}
+                        } message: {
+                            Text("旧容器中的记录不会被转移。新存储可能为空，请确认已有外部备份。")
+                        }
                 }
             }
             if !model.loaded {
@@ -252,30 +273,6 @@ private struct AttendanceHome: View {
             if let data = await model.exportBackup(source) {
                 let name = source == .privateOriginal ? "attendance-private" : "attendance-original"
                 prepareExport(data, type: .json, name: name)
-            }
-        }
-    }
-
-    private func askToRecover(_ action: RecoveryAction) {
-        recoveryAction = action
-        confirmRecovery = true
-    }
-
-    private enum RecoveryAction {
-        case latest, file(URL), useCurrent
-
-        var label: String {
-            switch self {
-            case .latest: "用最近有效副本替换"
-            case .file: "用所选文件替换"
-            case .useCurrent: "改用当前存储"
-            }
-        }
-
-        var warning: String {
-            switch self {
-            case .useCurrent: "旧容器中的记录不会被转移。新存储可能为空，请确认已有外部备份。"
-            case .latest, .file: "此操作会替换本机记录，备份以外的新打卡将不再显示。建议先导出原件。"
             }
         }
     }
