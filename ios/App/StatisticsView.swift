@@ -6,6 +6,7 @@ struct StatisticsView: View {
     let cutoff: Int
     let todayKey: String
     let loaded: Bool
+    let settledYears: Set<Int>
     let select: (String) -> Void
     let loadYear: (String) async -> Void
     let export: (String, [String]) -> Void
@@ -26,7 +27,8 @@ struct StatisticsView: View {
 
     var body: some View {
         let input = ReportInput(month: month, todayKey: todayKey, log: log, cutoff: cutoff, holidays: holidays)
-        let exportableReport = loaded && updatedReport?.input == input ? currentReport : nil
+        let ready = settledYears.contains(Int(year) ?? 0)
+        let exportableReport = loaded && ready && updatedReport?.input == input ? currentReport : nil
         reportContent
         .navigationTitle("统计")
         .navigationBarTitleDisplayMode(.inline)
@@ -45,6 +47,7 @@ struct StatisticsView: View {
             } label: {
                 Label("分享与导出", systemImage: "square.and.arrow.up")
             }
+            .disabled(exportableReport == nil)
             .accessibilityIdentifier("report-actions")
         }
         .task(id: year) { await loadYear(year) }
@@ -68,6 +71,10 @@ struct StatisticsView: View {
             VStack(alignment: .leading, spacing: 15) {
                 AttendanceHeading(title: "加班", accent: "月报", detail: "按月查看打卡与加班分布", kicker: "MONTHLY REPORT")
                 monthChooser
+                if !settledYears.contains(Int(year) ?? 0) {
+                    ProgressView("正在核对节假日，完成后可导出")
+                        .font(.footnote)
+                }
                 if let report = currentReport {
                     MonthlyReportContent(report: report, select: select, usesColumns: expanded)
                         .transition(.opacity)

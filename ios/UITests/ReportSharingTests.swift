@@ -14,6 +14,8 @@ final class ReportSharingTests: XCTestCase {
         statistics.name = "statistics-light"
         statistics.lifetime = .keepAlways
         add(statistics)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: actions)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed)
         actions.tap()
 
         let shareReport = app.buttons["share-monthly-report"]

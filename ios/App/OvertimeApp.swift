@@ -25,6 +25,9 @@ private struct AttendanceHome: View {
     @State private var noticeDismissals = 0
     @State private var completedExports = 0
     @State private var importing = false
+    @State private var replacing = false
+    @State private var recoveryAction: RecoveryAction?
+    @State private var confirmRecovery = false
     @State private var exporting = false
     @State private var document: AttendanceDocument?
     @State private var exportType = UTType.json
@@ -75,9 +78,26 @@ private struct AttendanceHome: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             switch result {
-            case .success(let url): Task { await model.importBackup(url) }
+            case .success(let url):
+                if replacing { askToRecover(.file(url)) }
+                else { Task { await model.importBackup(url) } }
             case .failure(let error): model.reportFileError(error)
             }
+        }
+        .confirmationDialog("确认更改打卡存储？", isPresented: $confirmRecovery,
+                            titleVisibility: .visible, presenting: recoveryAction) { action in
+            Button(action.label, role: .destructive) {
+                Task {
+                    switch action {
+                    case .useCurrent: await model.switchContainer()
+                    case .latest: await model.restoreBackup(from: nil)
+                    case .file(let url): await model.restoreBackup(from: url)
+                    }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { action in
+            Text(action.warning)
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: exportType,
                       defaultFilename: exportName) { result in
@@ -114,7 +134,7 @@ private struct AttendanceHome: View {
             }
             Tab("统计", systemImage: "chart.bar", value: TabPage.statistics) {
                 NavigationStack {
-                    StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff, todayKey: day, loaded: model.loaded,
+                    StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff, todayKey: day, loaded: model.loaded, settledYears: model.settledYears,
                                    select: { sheetRouter.present(.day($0)) },
                                    loadYear: { await model.loadHolidays(for: $0) },
                                    export: exportCSV,
@@ -150,9 +170,13 @@ private struct AttendanceHome: View {
                     Label("App 内触感反馈", systemImage: "waveform.path")
                 }
             }
+            storageSection
             Section {
-                Button("导入 JSON 备份", systemImage: "square.and.arrow.down") { importing = true }
-                    .disabled(model.working)
+                Button("导入 JSON 备份", systemImage: "square.and.arrow.down") {
+                    replacing = false
+                    importing = true
+                }
+                .disabled(!model.loaded || model.working)
                 Button("导出完整 JSON", systemImage: "square.and.arrow.up") {
                     Task {
                         if let data = await model.exportBackup() {
@@ -161,15 +185,96 @@ private struct AttendanceHome: View {
                     }
                 }
                 .disabled(!model.loaded || model.working)
+                if !model.loaded && model.route != .disconnected {
+                    Button(model.migrationFailed ? "导出共享存储原件" : "导出本地原件", systemImage: "doc") {
+                        exportOriginal(.original)
+                    }
+                    .disabled(model.working)
+                    if model.migrationFailed {
+                        Button("导出独立存储原件", systemImage: "doc") {
+                            exportOriginal(.privateOriginal)
+                        }
+                        .disabled(model.working)
+                    }
+                }
             } header: {
                 Text("备份")
             } footer: {
                 Text("导入会合并记录。网页、安卓版和旧打卡快捷指令的 JSON 都可通过「文件」导入。")
             }
+            if model.route != .disconnected {
+                Section {
+                    Button("从 JSON 文件恢复", systemImage: "doc.badge.clock") {
+                        replacing = true
+                        importing = true
+                    }
+                    Button("恢复最近一次有效副本", systemImage: "clock.arrow.circlepath") {
+                        askToRecover(.latest)
+                    }
+                } header: {
+                    Text("恢复记录")
+                } footer: {
+                    Text("修改前自动保留最多 5 份本机副本。恢复将替换记录，损坏原件会另存。请定期将完整 JSON 导出到其他位置。")
+                }
+                .disabled(model.working)
+            }
         }
         .scrollContentBackground(.hidden)
         .background { AttendanceBackdrop() }
         .navigationTitle("设置")
+    }
+
+    private var storageSection: some View {
+        Section("本机存储") {
+            if model.migrationFailed {
+                Text("迁移未完成，原记录仍保留。请检查备份和可用空间后重试。")
+            } else {
+                switch model.route {
+                case .shared: Text(model.loaded ? "共享存储正常" : "共享记录尚未载入")
+                case .local: Text("独立存储 · 小组件无法访问记录")
+                case .disconnected:
+                    Text("原共享容器不可用，已暂停写入。请先检查签名账号和 App Group。")
+                    Button("改用当前存储") { askToRecover(.useCurrent) }
+                }
+            }
+            if !model.loaded {
+                Button("重新载入") { Task { await model.reload() } }
+            }
+        }
+        .disabled(model.working)
+    }
+
+    private func exportOriginal(_ source: AttendanceModel.ExportSource) {
+        Task {
+            if let data = await model.exportBackup(source) {
+                let name = source == .privateOriginal ? "attendance-private" : "attendance-original"
+                prepareExport(data, type: .json, name: name)
+            }
+        }
+    }
+
+    private func askToRecover(_ action: RecoveryAction) {
+        recoveryAction = action
+        confirmRecovery = true
+    }
+
+    private enum RecoveryAction {
+        case latest, file(URL), useCurrent
+
+        var label: String {
+            switch self {
+            case .latest: "用最近有效副本替换"
+            case .file: "用所选文件替换"
+            case .useCurrent: "改用当前存储"
+            }
+        }
+
+        var warning: String {
+            switch self {
+            case .useCurrent: "旧容器中的记录不会被转移。新存储可能为空，请确认已有外部备份。"
+            case .latest, .file: "此操作会替换本机记录，备份以外的新打卡将不再显示。建议先导出原件。"
+            }
+        }
     }
 
     private var cutoffBinding: Binding<Date> {

@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import Darwin
 import OSLog
 import WidgetKit
 
@@ -16,15 +17,63 @@ enum SharedAttendance {
         }
     }
 
-    static func store(requireGroup: Bool) throws -> AttendanceStore {
-        if let groupIdentifier,
-           let groupDirectory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier) {
-            let shared = AttendanceStore(directory: groupDirectory.appendingPathComponent("Attendance", isDirectory: true))
-            if !requireGroup { try privateStore().migrateRecords(into: shared) }
+    static let changeName = "com.nicexhz.overtime.recordsChanged"
+    private static let groupKey = "attendanceLastSharedGroup"
+
+    static var route: StorageRoute {
+        StorageRoute(previousGroup: UserDefaults.standard.string(forKey: groupKey), availableGroup: groupIdentifier)
+    }
+
+    static func acceptCurrentContainer() {
+        UserDefaults.standard.set(groupIdentifier, forKey: groupKey)
+    }
+
+    static func store(requireGroup: Bool, forRecovery: Bool = false) throws -> AttendanceStore {
+        // Widgets have their own defaults and can only access their signed group.
+        let destination = requireGroup ? StorageRoute(previousGroup: nil, availableGroup: groupIdentifier) : route
+        switch destination {
+        case .disconnected:
+            throw StorageIssue.disconnected
+        case .local:
+            guard !requireGroup else { throw AttendanceError.unavailable }
+            return try privateStore()
+        case .shared(let id):
+            guard let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+            else { throw AttendanceError.unavailable }
+            let shared = AttendanceStore(directory: root.appendingPathComponent("Attendance", isDirectory: true))
+            if requireGroup {
+                guard shared.widgetEnabled(for: id) else { throw AttendanceError.unavailable }
+                return shared
+            }
+            let local = try privateStore()
+            if forRecovery { return try local.recoveryTarget(shared: shared) }
+            do { try local.migrateRecords(into: shared) }
+            catch { throw StorageIssue.migration(error.localizedDescription) }
+            UserDefaults.standard.set(id, forKey: groupKey)
+            if (try? shared.enableWidget(for: id)) == true { refreshWidgets() }
             return shared
         }
-        guard !requireGroup else { throw AttendanceError.unavailable }
-        return try privateStore()
+    }
+
+    enum StorageIssue: LocalizedError {
+        case disconnected, migration(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .disconnected: "原共享容器不可用，已暂停写入。请检查签名或在设置中选择当前存储。"
+            case .migration(let reason): "迁移未完成，原记录仍保留。请检查备份与存储空间后重试。\(reason)"
+            }
+        }
+    }
+
+    static func originalData(privateSource: Bool) throws -> Data {
+        if privateSource { return try privateStore().rawData() }
+        if case .shared(let id) = route,
+           let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) {
+            return try AttendanceStore(directory: root.appendingPathComponent("Attendance", isDirectory: true)).rawData()
+        }
+        guard route == .local else { throw StorageIssue.disconnected }
+        return try privateStore().rawData()
     }
 
     private static func privateStore() throws -> AttendanceStore {
@@ -35,8 +84,13 @@ enum SharedAttendance {
 
     static func clockIn(at time: Date, requireGroup: Bool) throws -> AttendanceStore.Mutation {
         let result = try store(requireGroup: requireGroup).recordClockIn(at: time)
-        if result.changed { refreshWidgets() }
+        if result.changed { didChange() }
         return result
+    }
+
+    static func didChange() {
+        notify_post(changeName)
+        refreshWidgets()
     }
 
     static func refreshWidgets() {
@@ -64,13 +118,18 @@ struct WidgetClockInIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         do {
-            try SharedAttendance.store(requireGroup: true).recordFromWidget(at: .now)
+            let outcome = try SharedAttendance.store(requireGroup: true).recordFromWidget(at: .now)
+            switch outcome {
+            case .recorded: SharedAttendance.didChange()
+            case .duplicate: SharedAttendance.refreshWidgets()
+            case .failed: throw CocoaError(.fileWriteUnknown)
+            }
         } catch {
+            SharedAttendance.refreshWidgets()
             Logger(subsystem: "com.nicexhz.overtime", category: "Widget")
                 .error("Could not persist widget result: \(error.localizedDescription, privacy: .private)")
+            throw error
         }
-        // Intent 完成后让 WidgetKit 刷新小组件。
-        SharedAttendance.refreshWidgets()
         return .result()
     }
 }

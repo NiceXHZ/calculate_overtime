@@ -51,8 +51,6 @@ private struct ClockEntry: TimelineEntry {
 }
 
 private struct ClockProvider: TimelineProvider {
-    private static let feedbackLifetime: TimeInterval = 300
-
     func placeholder(in context: Context) -> ClockEntry {
         let now = Date.now
         var sample = AttendanceLog()
@@ -68,17 +66,14 @@ private struct ClockProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<ClockEntry>) -> Void) {
         let snapshot = currentSnapshot()
         let entry = snapshot.entry
-        guard let log = snapshot.log else {
-            completion(Timeline(entries: [entry], policy: .after(entry.date.addingTimeInterval(300))))
-            return
-        }
         let tomorrow = WorkTime.calendar.dateInterval(of: .day, for: entry.date)!.end
         var entries = [entry]
-        if let feedback = entry.feedback {
-            let expiry = feedback.time.addingTimeInterval(Self.feedbackLifetime)
-            if expiry < tomorrow {
-                entries.append(ClockEntry(date: expiry, summary: entry.summary))
-            }
+        if let expiry = entry.feedback?.expiry, expiry < tomorrow || snapshot.log == nil {
+            entries.append(ClockEntry(date: expiry, summary: entry.summary))
+        }
+        guard let log = snapshot.log else {
+            completion(Timeline(entries: entries, policy: .after(entry.date.addingTimeInterval(300))))
+            return
         }
         entries.append(ClockEntry(date: tomorrow, summary: ClockSummary(log: log, date: tomorrow,
                                                                           previous: entry.summary, previousDate: entry.date)))
@@ -91,15 +86,7 @@ private struct ClockProvider: TimelineProvider {
             return (ClockEntry(date: .now, summary: nil), nil)
         }
         let now = Date.now
-        let feedback = snapshot.feedback.flatMap { feedback -> WidgetClockFeedback? in
-            let age = now.timeIntervalSince(feedback.time)
-            guard (0..<Self.feedbackLifetime).contains(age) else { return nil }
-            switch feedback.kind {
-            case .recorded: return snapshot.log?.contains(feedback.time) == true ? feedback : nil
-            case .duplicate: return snapshot.log?.hasRecentPunch(near: feedback.time) == true ? feedback : nil
-            case .failed: return feedback
-            }
-        }
+        let feedback = snapshot.feedback.flatMap { $0.isVisible(at: now, in: snapshot.log) ? $0 : nil }
         let summary = snapshot.log.map { ClockSummary(log: $0, date: now) }
         return (ClockEntry(date: now, summary: summary, feedback: feedback), snapshot.log)
     }
@@ -378,8 +365,8 @@ private struct ClockWidgetView: View {
     private var statusMessage: (text: String, symbol: String) {
         if let feedback = entry.feedback {
             switch feedback.kind {
-            case .recorded: return ("已打卡", "checkmark.circle.fill")
-            case .duplicate: return ("刚刚已打卡", "clock.badge.checkmark")
+            case .recorded: return ("上次已打卡", "checkmark.circle.fill")
+            case .duplicate: return ("上次重复打卡", "clock.badge.checkmark")
             case .failed: return ("保存失败，请打开 App", "exclamationmark.circle")
             }
         }

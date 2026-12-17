@@ -1,21 +1,5 @@
 import SwiftUI
 
-private struct PreparedDayRows: Sendable {
-    struct Input: Equatable, Sendable {
-        let day: String
-        let timestamps: [Int64]
-    }
-
-    let input: Input
-    let rows: DayDetailRows
-
-    static func prepare(_ input: Input) async -> Self {
-        await Task.detached(priority: .userInitiated) {
-            Self(input: input, rows: DayDetailRows(timestamps: input.timestamps))
-        }.value
-    }
-}
-
 struct TodayView: View {
     let today: Date
     let log: AttendanceLog
@@ -34,10 +18,10 @@ struct TodayView: View {
 
     var body: some View {
         let day = WorkTime.day(today)
-        let input = PreparedDayRows.Input(day: day, timestamps: log.timestamps(on: day))
+        let input = PreparedDayRows.Input(day: day, timestamps: log.timestamps(on: day), mode: .preview)
         let count = input.timestamps.count
         let latest = input.timestamps.last
-        let preparedTimeline = timeline?.input.day == day ? timeline?.rows : nil
+        let preparedTimeline = timeline?.rows(for: input)
         let expanded = widthClass == .regular && !textSize.isAccessibilitySize
         let layout = expanded
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
@@ -52,7 +36,7 @@ struct TodayView: View {
                         dayOverview(day, count: count)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    todayTimeline(count: preparedTimeline?.punchCount ?? count, sections: preparedTimeline?.sections)
+                    todayTimeline(count: count, preview: preparedTimeline)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -63,7 +47,7 @@ struct TodayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: day) { await loadYear(String(day.prefix(4))) }
         .task(id: input) {
-            guard timeline?.input != input else { return }
+            guard timeline?.rows(for: input) == nil else { return }
             let prepared = await PreparedDayRows.prepare(input)
             guard !Task.isCancelled else { return }
             timeline = prepared
@@ -79,6 +63,8 @@ struct TodayView: View {
                 if let latest {
                     Text(WorkTime.time(WorkTime.date(latest)))
                         .font(.attendanceNumber(.largeTitle, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .foregroundStyle(AttendanceStyle.tint)
                         .contentTransition(.numericText())
                 } else {
@@ -175,7 +161,7 @@ struct TodayView: View {
         .disabled(working || !loaded)
     }
 
-    private func todayTimeline(count: Int, sections: [DayDetailRows.Section]?) -> some View {
+    private func todayTimeline(count: Int, preview: DayDetailRows?) -> some View {
         AttendanceCard {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
@@ -199,8 +185,13 @@ struct TodayView: View {
                         .foregroundStyle(AttendanceStyle.muted)
                         .padding(.vertical, 8)
                 } else {
-                    if let sections {
-                        ForEach(sections.reversed()) { section in
+                    if let preview {
+                        if preview.punchCount < count {
+                            Text("仅显示最近 \(PreparedDayRows.previewLimit) 个打卡时间，含 \(preview.punchCount) 次打卡")
+                                .font(.subheadline)
+                                .foregroundStyle(AttendanceStyle.muted)
+                        }
+                        ForEach(preview.sections.reversed()) { section in
                             timelineGroup(section)
                         }
                     } else {
@@ -230,14 +221,21 @@ struct TodayView: View {
             .padding(.horizontal, 4)
 
             ForEach(group.rows.reversed()) { row in
-                ForEach(0..<row.count, id: \.self) { _ in
+                HStack {
                     PunchClockText(time: row.label)
-                        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .background(AttendanceStyle.soft.opacity(0.52), in: RoundedRectangle(cornerRadius: 14))
-                        .accessibilityLabel("\(group.id.rawValue) \(row.label)")
-                        .accessibilityIdentifier("today-punch-time")
+                    Spacer(minLength: 0)
+                    if row.count > 1 {
+                        Text("×\(row.count)")
+                            .font(.attendanceNumber(.subheadline))
+                            .foregroundStyle(AttendanceStyle.muted)
+                    }
                 }
+                .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+                .padding(.horizontal, 14)
+                .background(AttendanceStyle.soft.opacity(0.52), in: RoundedRectangle(cornerRadius: 14))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(group.id.rawValue) \(row.label)，\(row.count) 次")
+                .accessibilityIdentifier("today-punch-time")
             }
         }
     }
@@ -247,8 +245,8 @@ private struct PunchClockText: View {
     let time: String
 
     var body: some View {
-        let clock = Text(time.dropLast(4))
-        let milliseconds = Text(time.suffix(4))
+        let clock = Text(String(time.dropLast(4)))
+        let milliseconds = Text(String(time.suffix(4)))
             .font(.attendanceNumber(.footnote, weight: .medium))
             .foregroundColor(AttendanceStyle.muted)
         Text("\(clock)\(milliseconds)")
@@ -564,10 +562,6 @@ struct DayDetail: View {
         case deleteConfirmation
     }
 
-    private var rows: DayDetailRows? {
-        preparedRows?.input.day == key ? preparedRows?.rows : nil
-    }
-
     private var editorDate: Date {
         let now = Date.now
         guard key != WorkTime.day(now), let start = WorkTime.start(key) else { return now }
@@ -577,7 +571,8 @@ struct DayDetail: View {
     }
 
     var body: some View {
-        let input = PreparedDayRows.Input(day: key, timestamps: timestamps)
+        let input = PreparedDayRows.Input(day: key, timestamps: timestamps, mode: .detail)
+        let rows = preparedRows?.rows(for: input)
         NavigationStack {
             ScrollViewReader { scroll in
                 ScrollView {
@@ -623,8 +618,12 @@ struct DayDetail: View {
                 .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: pendingDelete?.id)
                 .onChange(of: pendingDelete?.id) { _, _ in
                     guard let row = pendingDelete else { return }
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
-                        scroll.scrollTo(ScrollTarget.deleteConfirmation)
+                    Task { @MainActor in
+                        await Task.yield()
+                        guard pendingDelete != nil else { return }
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                            scroll.scrollTo(ScrollTarget.deleteConfirmation)
+                        }
                     }
                     AccessibilityNotification.Announcement(
                         "删除 \(row.period.rawValue) \(row.label) 的打卡？"
@@ -655,12 +654,10 @@ struct DayDetail: View {
             }
         }
         .task(id: input) {
-            guard preparedRows?.input != input else { return }
+            guard preparedRows?.rows(for: input) == nil else { return }
             let updated = await PreparedDayRows.prepare(input)
             guard !Task.isCancelled else { return }
-            withAnimation(rows == nil || reduceMotion ? nil : .smooth(duration: 0.23)) {
-                preparedRows = updated
-            }
+            preparedRows = updated
         }
         .attendanceFeedback(trigger: pendingDelete?.id) { _, target in target == nil ? nil : .warning }
         .attendanceFeedback(.selection, trigger: cancelledDeletes)
@@ -673,7 +670,7 @@ struct DayDetail: View {
 
     private var overview: some View {
         let overtimeText = WorkTime.duration(overtime)
-        let punchCount = rows?.punchCount ?? timestamps.count
+        let punchCount = timestamps.count
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 14) {
                 overviewMetric("打卡", value: "\(punchCount) 次")
@@ -812,9 +809,12 @@ struct DayDetail: View {
         Button(action: cancelDeletion) {
             Text("取消")
                 .font(.body.weight(.medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .foregroundStyle(AttendanceStyle.ink)
-                .padding(.horizontal, 8)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(AttendanceStyle.soft,
+                            in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -826,11 +826,12 @@ struct DayDetail: View {
         } label: {
             Text("确认删除")
                 .font(.body.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .foregroundStyle(AttendanceStyle.danger)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(AttendanceStyle.danger.opacity(0.12), in: Capsule())
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(AttendanceStyle.danger.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

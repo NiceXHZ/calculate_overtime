@@ -6,11 +6,14 @@ import Glibc
 #endif
 
 enum AttendanceError: LocalizedError {
-    case invalidBackup, tooLarge, invalidChange, unavailable
+    case invalidBackup, tooLarge, invalidChange, unavailable, noBackup
+    case migrationPending
     case system(Int32)
 
     var errorDescription: String? {
         switch self {
+        case .migrationPending: "两份记录都可读取，迁移尚未完成。请分别导出原件并检查存储空间，暂不替换记录。"
+        case .noBackup: "没有可用的本机自动备份，请选择 JSON 备份文件恢复。"
         case .invalidBackup: "记录格式有误，请选择有效的 JSON 备份。"
         case .tooLarge: "记录文件超过 8 MB。"
         case .invalidChange: "该时间已经记录，或选择了未来时间。"
@@ -131,6 +134,17 @@ struct WidgetClockFeedback: Codable, Equatable {
     enum Kind: String, Codable { case recorded, duplicate, failed }
     let kind: Kind
     let time: Date
+
+    var expiry: Date { time.addingTimeInterval(15) }
+
+    func isVisible(at now: Date, in log: AttendanceLog?) -> Bool {
+        guard time <= now, now < expiry else { return false }
+        switch kind {
+        case .recorded: return log?.contains(time) == true
+        case .duplicate: return log?.hasRecentPunch(near: time) == true
+        case .failed: return true
+        }
+    }
 }
 
 struct AttendanceLog: Equatable, Sendable {
@@ -375,19 +389,25 @@ struct AttendanceStore: Sendable {
         }
     }
 
-    func recordFromWidget(at time: Date) throws {
+    @discardableResult
+    func recordFromWidget(at time: Date) throws -> WidgetClockFeedback.Kind {
         try locked {
             let kind: WidgetClockFeedback.Kind
             do {
-                var log = try read()
-                let inserted = try Self.insertClockIn(at: time, in: &log)
-                if inserted { try log.encoded().write(to: file, options: .atomic) }
+                let inserted = try updateLocked { try Self.insertClockIn(at: time, in: &$0) }.changed
                 kind = inserted ? .recorded : .duplicate
             } catch {
                 kind = .failed
             }
             let feedback = WidgetClockFeedback(kind: kind, time: WorkTime.date(WorkTime.milliseconds(time)))
-            try JSONEncoder().encode(feedback).write(to: widgetFeedbackFile, options: .atomic)
+            do {
+                try JSONEncoder().encode(feedback).write(to: widgetFeedbackFile, options: .atomic)
+            } catch {
+                // 原子替换失败会留下旧提示。尽量清除它，已保存的打卡仍然有效。
+                _ = unlink(widgetFeedbackFile.path)
+                if kind == .failed { throw error }
+            }
+            return kind
         }
     }
 
@@ -398,23 +418,108 @@ struct AttendanceStore: Sendable {
     }
 
     private func update(_ change: (inout AttendanceLog) throws -> Bool) throws -> Mutation {
+        try locked { try updateLocked(change) }
+    }
+
+    private func updateLocked(_ change: (inout AttendanceLog) throws -> Bool) throws -> Mutation {
+        let previous = try localData()
+        var log = try decodeLocal(previous)
+        let changed = try change(&log)
+        if changed { try save(log.encoded(), previous: previous) }
+        return (changed, log)
+    }
+
+    func recoveryTarget(shared: AttendanceStore) throws -> AttendanceStore {
+        guard FileManager.default.fileExists(atPath: file.path) else { return shared }
+        do { _ = try load() }
+        catch AttendanceError.invalidBackup, AttendanceError.tooLarge { return self }
+        do { _ = try shared.load() }
+        catch AttendanceError.invalidBackup, AttendanceError.tooLarge { return shared }
+        // A failed merge of two healthy files must never turn into an implicit replacement.
+        throw AttendanceError.migrationPending
+    }
+
+    func rawData() throws -> Data {
+        // Export even an oversized original without loading it into the JSON decoder.
+        try locked { try Data(contentsOf: file, options: .alwaysMapped) }
+    }
+
+    func restore(contentsOf url: URL) throws -> Mutation {
+        let incoming = try AttendanceLog(data: readBounded(FileHandle(forReadingFrom: url)))
+        let encoded = try incoming.encoded()
+        return try locked { try restoreLocked(incoming, encoded: encoded) }
+    }
+
+    private static let backupCount = 5
+
+    private func backup(_ index: Int) -> URL {
+        directory.appendingPathComponent("attendance-backup-\(index).json")
+    }
+
+    func restoreLatest() throws -> Mutation {
         try locked {
-            var log = try read()
-            let changed = try change(&log)
-            if changed { try log.encoded().write(to: file, options: .atomic) }
-            return (changed, log)
+            for index in 1...Self.backupCount {
+                guard let data = try? readBounded(FileHandle(forReadingFrom: backup(index))),
+                      let incoming = try? decodeLocal(data),
+                      let encoded = try? incoming.encoded() else { continue }
+                return try restoreLocked(incoming, encoded: encoded)
+            }
+            throw AttendanceError.noBackup
         }
     }
 
+    private func restoreLocked(_ incoming: AttendanceLog, encoded: Data) throws -> Mutation {
+        var previous: Data?
+        do {
+            previous = try localData()
+            if let previous, try decodeLocal(previous) == incoming { return (false, incoming) }
+        } catch AttendanceError.invalidBackup, AttendanceError.tooLarge {
+            // Preserve the exact original outside the rolling backups, including oversized files.
+            let damaged = directory.appendingPathComponent("attendance-damaged-\(UUID().uuidString).json")
+            try FileManager.default.copyItem(at: file, to: damaged)
+            previous = nil
+        }
+        try save(encoded, previous: previous)
+        return (true, incoming)
+    }
+
+    private func save(_ data: Data, previous: Data?) throws {
+        if let previous {
+            // Only rotate our fixed slots. A failed backup must leave the active file intact.
+            for index in 1...Self.backupCount where FileManager.default.fileExists(atPath: backup(index).path) {
+                guard try backup(index).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    throw AttendanceError.system(EINVAL)
+                }
+            }
+            for index in (2...Self.backupCount).reversed() {
+                if rename(backup(index - 1).path, backup(index).path) != 0 {
+                    let code = errno
+                    guard code == ENOENT else { throw AttendanceError.system(code) }
+                }
+            }
+            try previous.write(to: backup(1), options: .atomic)
+        }
+        try data.write(to: file, options: .atomic)
+    }
+
     private func read() throws -> AttendanceLog {
+        try decodeLocal(localData())
+    }
+
+    private func decodeLocal(_ data: Data?) throws -> AttendanceLog {
+        guard let data else { return AttendanceLog() }
+        return try AttendanceLog(data: data, repairRoundedMidnight: true)
+    }
+
+    private func localData() throws -> Data? {
         let fd = open(file.path, O_RDONLY)
         guard fd >= 0 else {
             let code = errno
-            if code == ENOENT { return AttendanceLog() }
+            if code == ENOENT { return nil }
             throw AttendanceError.system(code)
         }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        return try AttendanceLog(data: readBounded(handle), repairRoundedMidnight: true)
+        return try readBounded(handle)
     }
 
     private func locked<T>(_ action: () throws -> T) throws -> T {

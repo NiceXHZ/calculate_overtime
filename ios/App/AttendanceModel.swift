@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import Observation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -42,12 +43,47 @@ final class AttendanceModel {
     var notice: String?
     var error: String?
 
+    private(set) var settledYears: Set<Int> = []
+    private(set) var route: StorageRoute = .local
+    private(set) var migrationFailed = false
+    private var reloadPending = false
+    @ObservationIgnored private var changeToken: Int32 = -1
+
+    init() {
+        notify_register_dispatch(SharedAttendance.changeName, &changeToken, .main) { [weak self] _ in
+            Task { @MainActor in await self?.reload() }
+        }
+    }
+
+    deinit {
+        if changeToken >= 0 { notify_cancel(changeToken) }
+    }
+
+    private func finishWork() {
+        working = false
+        if reloadPending {
+            reloadPending = false
+            Task { await reload() }
+        }
+    }
+
+    func switchContainer() async {
+        guard !working else { return }
+        SharedAttendance.acceptCurrentContainer()
+        pendingUndo = nil
+        snapshot = Snapshot(log: AttendanceLog())
+        loaded = false
+        await reload()
+        SharedAttendance.refreshWidgets()
+    }
+
     private var holidaysLoading: Set<Int> = []
     private var holidayRetryAfter: [Int: Date] = [:]
     private var loadGeneration = 0
 
     func reload() async {
-        guard !working else { return }
+        guard !working else { reloadPending = true; return }
+        route = SharedAttendance.route
         loadGeneration += 1
         let generation = loadGeneration
         let current = log
@@ -59,9 +95,11 @@ final class AttendanceModel {
             guard generation == loadGeneration else { return }
             if let update { snapshot = update }
             loaded = true
+            migrationFailed = false
         } catch {
             guard generation == loadGeneration else { return }
             loaded = false
+            migrationFailed = route != .disconnected && error is SharedAttendance.StorageIssue
             self.error = error.localizedDescription
         }
     }
@@ -109,13 +147,18 @@ final class AttendanceModel {
         if self.pendingUndo == pendingUndo { self.pendingUndo = nil }
     }
 
-    func exportBackup() async -> Data? {
+    enum ExportSource: Sendable { case backup, original, privateOriginal }
+
+    func exportBackup(_ source: ExportSource = .backup) async -> Data? {
         guard !working else { return nil }
         working = true
-        defer { working = false }
+        defer { finishWork() }
         do {
             return try await Task.detached {
-                try SharedAttendance.store(requireGroup: false).load().encoded()
+                if source != .backup {
+                    return try SharedAttendance.originalData(privateSource: source == .privateOriginal)
+                }
+                return try SharedAttendance.store(requireGroup: false).load().encoded()
             }.value
         } catch {
             reportFileError(error)
@@ -142,9 +185,8 @@ final class AttendanceModel {
 
     func importBackup(_ url: URL) async {
         await change {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let result = try SharedAttendance.store(requireGroup: false).merge(contentsOf: url)
+            let store = try SharedAttendance.store(requireGroup: false)
+            let result = try Self.readExternal(url) { try store.merge(contentsOf: $0) }
             if result.changed { SharedAttendance.refreshWidgets() }
             return result
         } apply: { _ in
@@ -153,14 +195,51 @@ final class AttendanceModel {
         }
     }
 
+    func restoreBackup(from url: URL?) async {
+        await change {
+            let store = try SharedAttendance.store(requireGroup: false, forRecovery: true)
+            let result: AttendanceStore.Mutation
+            if let url {
+                result = try Self.readExternal(url) { try store.restore(contentsOf: $0) }
+            } else {
+                result = try store.restoreLatest()
+            }
+            SharedAttendance.refreshWidgets()
+            // Retry any migration that previously failed on the damaged file.
+            let saved = try SharedAttendance.store(requireGroup: false).load()
+            return (result.changed, saved)
+        } apply: { _ in
+            pendingUndo = nil
+            migrationFailed = false
+            report("已恢复打卡记录", feedback: .success)
+        }
+    }
+
+    nonisolated private static func readExternal(
+        _ url: URL, operation: (URL) throws -> AttendanceStore.Mutation
+    ) throws -> AttendanceStore.Mutation {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        var coordinationError: NSError?
+        var result: Result<AttendanceStore.Mutation, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinatedURL in
+            result = Result { try operation(coordinatedURL) }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw AttendanceError.invalidBackup }
+        return try result.get()
+    }
+
     func loadHolidays(for year: String) async {
         guard let number = Int(year), (1...9998).contains(number),
               holidayRetryAfter[number, default: .distantPast] <= .now,
               holidaysLoading.insert(number).inserted else { return }
         defer {
             holidaysLoading.remove(number)
+            settledYears.insert(number)
             holidayRetryAfter[number] = Date.now.addingTimeInterval(300)
         }
+        settledYears.remove(number)
         if let cached = await Task.detached(operation: { HolidayData.overrides(year: number) }).value {
             replaceHolidayOverrides(cached, for: year)
         }
@@ -182,7 +261,7 @@ final class AttendanceModel {
         guard !working else { return false }
         working = true
         loadGeneration += 1
-        defer { working = false }
+        defer { finishWork() }
         let current = log
         do {
             let (changed, update) = try await Task.detached {
