@@ -45,6 +45,9 @@ private struct AttendanceHome: View {
             guard phase == .active else { return }
             await followBeijingDay()
         }
+        .onReceive(NotificationCenter.default.publisher(for: AttendanceModel.recordsChanged)) { _ in
+            Task { await model.reload() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             today = .now
             significantTimeRevision += 1

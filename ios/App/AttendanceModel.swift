@@ -1,5 +1,5 @@
 import Foundation
-import Darwin
+import CoreFoundation
 import Observation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -47,16 +47,18 @@ final class AttendanceModel {
     private(set) var route: StorageRoute = .local
     private(set) var migrationFailed = false
     private var reloadPending = false
-    @ObservationIgnored private var changeToken: Int32 = -1
+    // One process-wide observer. No view or model pointer crosses the C callback boundary.
+    static let recordsChanged = Notification.Name(SharedAttendance.changeName)
+    private static let observeRecords: Void = {
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: AttendanceModel.recordsChanged, object: nil)
+            }
+        }, SharedAttendance.changeName as CFString, nil, .deliverImmediately)
+    }()
 
     init() {
-        notify_register_dispatch(SharedAttendance.changeName, &changeToken, .main) { [weak self] _ in
-            Task { @MainActor in await self?.reload() }
-        }
-    }
-
-    deinit {
-        if changeToken >= 0 { notify_cancel(changeToken) }
+        _ = Self.observeRecords
     }
 
     private func finishWork() {

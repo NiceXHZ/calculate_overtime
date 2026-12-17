@@ -1,6 +1,6 @@
 import AppIntents
 import Foundation
-import Darwin
+import CoreFoundation
 import OSLog
 import WidgetKit
 
@@ -89,7 +89,9 @@ enum SharedAttendance {
     }
 
     static func didChange() {
-        notify_post(changeName)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(rawValue: changeName as CFString),
+                                             nil, nil, true)
         refreshWidgets()
     }
 
