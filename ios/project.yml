@@ -31,6 +31,15 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         OvertimeAppGroup: $(OVERTIME_APP_GROUP)
         UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSPhotoLibraryAddUsageDescription: 将你选择的加班月报图片保存到照片。
     dependencies:
       - target: OvertimeWidget
