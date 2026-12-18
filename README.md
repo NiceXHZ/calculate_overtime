@@ -1,18 +1,36 @@
 # 加班统计工具
 
-用手机 App 打卡、看月报，或用 iPhone 快捷指令打卡、在网页上统计。无需注册。
+记录上下班时间，按月统计加班时长。无需注册，打卡记录不会上传到项目服务器。
 
-| 使用方式 | 入口 | 使用说明 |
+## 选一种打卡方式
+
+| 使用方式 | 在哪里打卡 | 在哪里看月报 |
 | --- | --- | --- |
-| 网页 | [打开网页](https://calculate-overtime.vercel.app/) · [添加打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc) | [导入记录、补录与保存](docs/WEB.md) |
-| iOS 27 及以上 | [下载 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.18) | [安装、小组件与 App 内置动作](ios/README.md) |
-| Android 8.0 及以上 | [下载 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.2) | [安装、升级与快捷打卡](android/README.md) |
+| iOS 快捷指令 + 网页 | 在 iPhone 上运行[打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc) | [打开网页](https://calculate-overtime.vercel.app/)，导入快捷指令生成的文件 |
+| 手机 App | 在 iOS 或 Android App 里打卡，也可使用桌面小组件 | 打开同一个 App 的「统计」页 |
 
-## 开始使用
+### 方式一 · iOS 快捷指令打卡，网页统计
 
-- **快捷指令 + 网页**　上下班时各运行一次快捷指令。查看月报时，在网页点「导入 JSON」，选择 `iCloud Drive/Shortcuts/overtime_log.json`。有新打卡后需重新导入。
-- **只用网页**　点「体验示例」试用，或点「新建记录」手动补录。已有 JSON 文件可直接拖入网页。
-- **手机 App**　在「今天」点「记录打卡」，漏打时点「补录」。在「记录」查看明细，在「统计」查看或分享月报。
+适合用 iPhone 打卡、想在手机或电脑浏览器里看月报的人。无需安装加班统计 App。
+
+1. **添加快捷指令。** 在 iPhone 上打开[打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc)，按提示添加到系统的「快捷指令」App。
+2. **上下班各运行一次。** 首次打卡后，快捷指令会在 iCloud 云盘的 `Shortcuts` 文件夹中生成 `overtime_log.json`。这就是网页需要的打卡文件，以后每次打卡都会往同一份文件里追加时间。
+3. **导入文件看月报。** [打开统计网页](https://calculate-overtime.vercel.app/)，点「导入 JSON」，选择 `iCloud 云盘 → Shortcuts → overtime_log.json`。点月份切换月报，点日期查看当天的打卡时间。
+
+**网页只显示上次导入的记录。** 有新打卡后，重新选择最新的文件即可。找不到文件、想在电脑上查看或需要补录，请看[快捷指令与网页使用说明](docs/WEB.md)。
+
+### 方式二 · 手机 App 打卡和统计
+
+安装对应的 App 后，打卡和统计都在手机上完成，无需手动导入文件。
+
+| 系统 | 下载 | 安装与使用 |
+| --- | --- | --- |
+| iOS 27 及以上 | [下载 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.18) | [AltStore 安装、小组件与内置动作](ios/README.md) |
+| Android 8.0 及以上 | [下载 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.2) | [安装包选择、小组件与快捷打卡](android/README.md) |
+
+- **今天**　上下班时点「记录打卡」，漏打时点「补录」。
+- **记录**　按日期或星期查找记录，点开某天可补录或删除单笔打卡。
+- **统计**　选择月份查看加班时长、热力图和每周趋势，点右上角分享月报或导出 CSV。
 
 ## 加班怎么算
 
@@ -27,9 +45,9 @@
 
 ## 备份与换机
 
-**记录保存在本机，三端不会自动同步。** 更新节假日只下载公开日历，不上传打卡记录。
+**手机 App、快捷指令的 iCloud 文件和网页草稿各自保存，不会自动同步。** 换机或切换打卡方式时，用完整的 JSON 文件转移记录。
 
-1. 在手机 App 的「设置 → 备份与恢复」导出完整 JSON，网页点「导出备份」。
+1. 快捷指令用户可直接备份 `overtime_log.json`。在网页补录过，请点「导出备份」保存修改。手机 App 用户在「设置 → 备份与恢复」导出完整 JSON。
 2. 将文件保存到应用之外，确认可以打开。卸载、换机、换签或清理浏览器数据前务必完成这一步。
 3. 在另一端导入 JSON。手机 App 可选择合并或替换，网页会替换当前工作区。CSV 仅供查看月报，不能恢复记录。
 
