@@ -49,15 +49,21 @@ class RecordStore private constructor(context: Context) {
         var snapshot: File? = null
         if (backup && file.baseFile.exists()) {
             // Failure to create the recovery copy aborts the write too.
-            snapshotTime = maxOf(System.currentTimeMillis(), snapshotTime + 1)
-            val copy = File(history, "$snapshotTime-${System.nanoTime()}.json")
-            val pending = File(history, copy.name + ".pending")
+            // Damaged originals stay outside the rolling history, even when oversized.
+            val damaged = mutable.value.error != null
+            val copy = if (damaged) {
+                File(dir, "damaged-${System.currentTimeMillis()}-${System.nanoTime()}.json")
+            } else {
+                snapshotTime = maxOf(System.currentTimeMillis(), snapshotTime + 1)
+                File(history, "$snapshotTime-${System.nanoTime()}.json")
+            }
+            val pending = File(copy.path + ".pending")
             try {
                 file.baseFile.inputStream().use { input ->
                     pending.outputStream().use { output -> input.copyTo(output); output.fd.sync() }
                 }
                 check(pending.renameTo(copy)) { "无法保存修改前副本" }
-                snapshot = copy
+                if (!damaged) snapshot = copy
             } finally { pending.delete() }
         }
         val stream = try { file.startWrite() } catch (e: Exception) { snapshot?.delete(); throw e }
@@ -112,18 +118,21 @@ class RecordStore private constructor(context: Context) {
         return added
     }
 
+    @Synchronized fun replace(text: String) {
+        val incoming = RecordCodec.decode(text)
+        require(incoming.any { it.punches.isNotEmpty() }) { "备份没有打卡记录，无法替换" }
+        load()
+        if (mutable.value.error == null && mutable.value.records == incoming) return
+        commit(incoming)
+    }
+
     @Synchronized fun export(): String = RecordCodec.encode(current())
     @Synchronized fun recoverLatest() {
         load()
         val recovered = snapshots().firstNotNullOfOrNull {
             runCatching { it.inputStream().use { input -> RecordCodec.decode(input.readLimited(RecordCodec.MAX_BYTES).toString(Charsets.UTF_8)) } }.getOrNull()
         } ?: error("暂无可恢复的本地备份")
-        // Preserve an unreadable original for manual recovery.
-        val damaged = mutable.value.error != null
-        if (damaged && file.baseFile.exists()) file.baseFile.copyTo(File(dir, "damaged-${System.currentTimeMillis()}-${System.nanoTime()}.json"))
-        persist(recovered, backup = !damaged)
-        revision++
-        mutable.value = StoreState(recovered, loaded = true)
+        commit(recovered)
     }
 
     companion object {

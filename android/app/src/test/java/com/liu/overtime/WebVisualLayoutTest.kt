@@ -57,30 +57,31 @@ class WebVisualLayoutTest {
             CompositionLocalProvider(LocalDensity provides Density(density, font)) { OvertimeApp(vm) }
         }
         compose.waitUntil(15_000) { vm.state.value.loaded }
-        vm.store.import("""{"2026-10-01":{"entries":["2026-10-01T09:00:00+08:00","2026-10-01T18:00:00+08:00"]},"2026-10-09":{"entries":["2026-10-09T09:00:00+08:00","2026-10-09T19:45:00+08:00"]},"2026-10-20":{"entries":["2026-10-20T09:00:00+08:00","2026-10-20T17:45:00+08:00"]}}""")
+        vm.store.replace("""{"2026-10-01":{"entries":["2026-10-01T09:00:00+08:00","2026-10-01T18:00:00+08:00"]},"2026-10-09":{"entries":["2026-10-09T09:00:00+08:00","2026-10-09T19:45:00+08:00"]},"2026-10-20":{"entries":["2026-10-20T09:00:00+08:00","2026-10-20T17:45:00+08:00"]}}""")
         compose.runOnIdle { vm.month.value = YearMonth.of(2026, 10) }
         for (scale in listOf(1f, 1.6f)) for (dark in listOf(false, true)) {
             compose.runOnIdle {
                 font = scale
                 vm.updatePreferences(Preferences(glass = false, dark = if (dark) "dark" else "light"))
             }
-            for ((tab, title) in listOf("今天" to "今天", "记录" to "打卡记录", "统计" to "时间统计", "设置" to "偏好设置")) {
+            for ((tab, title) in listOf("今天" to "今日打卡", "记录" to "打卡明细", "统计" to "加班月报", "设置" to "设置")) {
                 compose.onNodeWithContentDescription(tab).performClick()
                 compose.onNodeWithTag("main-page").performScrollToIndex(0)
                 compose.onAllNodesWithText(title).onFirst().assertIsDisplayed()
                 for (nav in listOf("今天", "记录", "统计", "设置")) compose.onNodeWithContentDescription(nav).assertIsDisplayed()
                 if (tab == "记录" || tab == "统计") {
-                    compose.onNodeWithText("2026年 10月").performScrollTo().assertIsDisplayed()
-                    assertSingleLine(compose.onNodeWithText("2026年 10月"))
+                    compose.onNodeWithTag("main-page").performScrollToNode(hasText("2026年10月"))
+                    compose.onNodeWithText("2026年10月").performScrollTo().assertIsDisplayed()
+                    assertSingleLine(compose.onNodeWithText("2026年10月"))
                     if (tab == "统计") {
-                        val monthBounds = compose.onNodeWithText("2026年 10月").fetchSemanticsNode().boundsInRoot
-                        val totalBounds = compose.onNodeWithText("本月累计加班").fetchSemanticsNode().boundsInRoot
+                        val monthBounds = compose.onNodeWithText("2026年10月").fetchSemanticsNode().boundsInRoot
+                        val totalBounds = compose.onNodeWithText("本月加班").fetchSemanticsNode().boundsInRoot
                         assertTrue("Month must remain above the summary: $monthBounds / $totalBounds", monthBounds.bottom <= totalBounds.top)
                     }
                 }
                 if (tab == "记录") {
-                    assertSingleLine(compose.onNodeWithText("补录打卡"))
-                    assertSingleLine(compose.onNodeWithText("导入 JSON"))
+                    compose.onNodeWithContentDescription("补录").assertIsDisplayed()
+                    compose.onNodeWithText("搜索所有月份的日期或星期").assertExists()
                 }
                 capture("web-$size-${(scale * 100).toInt()}-${if (dark) "dark" else "light"}-$tab")
             }
@@ -100,8 +101,9 @@ class WebVisualLayoutTest {
         capture("web-$size-heatmap")
         compose.onNodeWithContentDescription("2026-10-09", substring = true).performClick()
         compose.onNodeWithTag("glass-sheet").assertIsDisplayed()
-        compose.onNodeWithText("19:45:00").assertIsDisplayed()
-        compose.onNodeWithContentDescription("关闭10月9日 星期五").performClick()
+        compose.onNodeWithTag("sheet-record-list").performScrollToNode(hasText("07:45:00.000"))
+        compose.onNodeWithText("07:45:00.000").assertIsDisplayed()
+        compose.onNodeWithContentDescription("关闭打卡明细 · 2026-10-09").performClick()
         compose.onNodeWithTag("glass-sheet").assertDoesNotExist()
     }
 

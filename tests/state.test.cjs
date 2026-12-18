@@ -90,28 +90,20 @@ test("an old year holiday response never replaces the selected new year report",
   let resolve;
   const waiting = new Promise((r) => (resolve = r));
   const a = app(undefined, { seedCalendar: false, fetch: () => waiting });
+  a.context.requestHolidayRefresh();
   await a.load({
     ...data,
     "2025-12-30": { entries: "2025-12-30T20:00:00+08:00" },
   });
   const old = a.context.processFile();
-  a.storage.set(
-    "overtime-holidays-v1-2025",
-    JSON.stringify({
-      year: 2025,
-      fetchedAt: new Date("2026-09-14T00:38:02+08:00").getTime(),
-      source: "test",
-      days: {},
-    }),
-  );
+  a.run("holidayMemoryCache")[2025] = { year: 2025, source: "test", days: {} };
   await a.context.selectMonth("2025-12");
   assert.equal(a.get("statHours").textContent, "2.5");
   resolve({
     ok: true,
-    json: async () => ({
-      year: 2026,
-      days: [{ date: day, isOffDay: false, name: "工作日" }],
-    }),
+    status: 200,
+    text: async () =>
+      JSON.stringify(require("../ios/App/Holidays/chinese-days.json")),
   });
   await old;
   assert.equal(a.get("statHours").textContent, "2.5");
@@ -121,16 +113,16 @@ test("changing cutoff during a holiday request ignores results computed with the
   let resolve;
   const waiting = new Promise((r) => (resolve = r));
   const a = app(undefined, { seedCalendar: false, fetch: () => waiting });
+  a.context.requestHolidayRefresh();
   await a.load(data);
   const old = a.context.processFile();
   a.run("preferences.cutoff='18:00'");
   const fresh = a.context.processFile();
   resolve({
     ok: true,
-    json: async () => ({
-      year: 2026,
-      days: [{ date: day, isOffDay: false, name: "工作日" }],
-    }),
+    status: 200,
+    text: async () =>
+      JSON.stringify(require("../ios/App/Holidays/chinese-days.json")),
   });
   await Promise.all([old, fresh]);
   assert.equal(a.get("statHours").textContent, "1.0");
@@ -140,6 +132,7 @@ test("invalid import during pending holiday loading recovers prior calculation a
   let resolve;
   const waiting = new Promise((r) => (resolve = r));
   const a = app(undefined, { seedCalendar: false, fetch: () => waiting });
+  a.context.requestHolidayRefresh();
   await a.load(data);
   const old = a.context.processFile();
   assert.equal(
@@ -151,10 +144,9 @@ test("invalid import during pending holiday loading recovers prior calculation a
   );
   resolve({
     ok: true,
-    json: async () => ({
-      year: 2026,
-      days: [{ date: day, isOffDay: false, name: "工作日" }],
-    }),
+    status: 200,
+    text: async () =>
+      JSON.stringify(require("../ios/App/Holidays/chinese-days.json")),
   });
   await old;
   await new Promise((r) => setImmediate(r));

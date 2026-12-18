@@ -193,111 +193,103 @@ test("day cards visibly distinguish ordinary workdays and weekends", async () =>
   assert.match(a.get("result").innerHTML, /day-type-badge--weekend">周末/);
 });
 
-test("holiday sources fall through in order, cache success, and retain stale cache on total failure", async () => {
+const snapshot = require("../ios/App/Holidays/chinese-days.json");
+const reply = (data) => ({
+  status: 200,
+  text: async () => JSON.stringify(data),
+});
+
+test("bundled calendar matches iOS and supersedes legacy yearly cache offline", () => {
+  const a = app();
+  a.storage.set(
+    "overtime-holidays-v1-2026",
+    JSON.stringify({ year: 2026, source: "old", fetchedAt: 0, days: {} }),
+  );
+  a.run(
+    fs.readFileSync(path.join(__dirname, "../web/chinese-days.js"), "utf8"),
+  );
+  a.context.initializeHolidayCalendar();
+  assert.deepEqual(
+    JSON.parse(a.run("JSON.stringify(BUILT_IN_CHINESE_DAYS)")),
+    snapshot,
+  );
+  for (const [dates, off] of [
+    [snapshot.holidays, true],
+    [snapshot.workdays, false],
+  ]) {
+    for (const key of Object.keys(dates)) {
+      const calendar = a.context.loadHolidayCalendar(Number(key.slice(0, 4)));
+      assert.equal(calendar.days[key].isOffDay, off, key);
+    }
+  }
+});
+
+test("rejects overlapping, malformed and incomplete holiday snapshots", () => {
+  const a = app();
+  for (const change of [
+    (d) => (d.workdays["2026-01-01"] = "conflict"),
+    (d) => (d.holidays["2026-02-30"] = "invalid"),
+    (d) => delete d.holidays["2027-10-01"],
+    (d) => (d.workdays["2028-01-02"] = "future"),
+    (d) => (d.holidays["2025-01-01"] = 1),
+    (d) => {
+      for (const k of Object.keys(d.workdays))
+        if (k.startsWith("2015")) delete d.workdays[k];
+    },
+  ]) {
+    const d = structuredClone(snapshot);
+    change(d);
+    assert.throws(() => a.context.parseChineseDays(d));
+  }
+});
+
+test("invalid mirror falls through to jsDelivr, one download covers all years for seven days", async () => {
   const urls = [];
   const fetch = async (url) => {
     urls.push(url);
-    if (urls.length < 3) throw new Error("source unavailable");
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        code: 0,
-        holiday: {
-          "09-20": { holiday: false, name: "中秋节前补班", date: "2026-09-20" },
-        },
-      }),
-    };
+    return reply(urls.length === 1 ? {} : snapshot);
   };
-  const a = app(undefined, { seedCalendar: false, fetch });
-  const calendar = await a.context.loadHolidayCalendar(2026);
-  assert.equal(calendar.source, "Timor");
-  assert.equal(calendar.days["2026-09-20"].isOffDay, false);
-  assert.match(urls[0], /cdn\.jsdelivr\.net/);
-  assert.match(urls[1], /shuyz\.com/);
-  assert.match(urls[2], /timor\.tech/);
+  const a = app("2026-12-15T12:00:00+08:00", { seedCalendar: false, fetch });
+  a.context.requestHolidayRefresh();
+  const [dec, jan] = await Promise.all(
+    [2026, 2027].map((y) => a.context.loadHolidayCalendar(y)),
+  );
+  assert.deepEqual(urls, [
+    "https://registry.npmmirror.com/chinese-days/latest/files/dist/chinese-days.json",
+    "https://cdn.jsdelivr.net/npm/chinese-days/dist/chinese-days.json",
+  ]);
+  assert.equal(dec.days["2026-09-20"].isOffDay, false);
+  assert.equal(jan.days["2027-01-01"].name, "元旦");
+  const b = app("2026-12-21T12:00:00+08:00", { fetch });
+  for (const [k, v] of a.storage) b.storage.set(k, v);
+  b.context.initializeHolidayCalendar();
+  await b.context.requestHolidayRefresh();
+  assert.equal(urls.length, 2);
   assert.equal(
-    JSON.parse(a.storage.get("overtime-holidays-v1-2026")).source,
-    "Timor",
+    b.context.loadHolidayCalendar(2027).days["2027-01-01"].isOffDay,
+    true,
   );
+  b.setNow("2026-12-22T12:00:00+08:00");
+  await b.context.requestHolidayRefresh();
+  assert.equal(urls.length, 3);
+});
 
+test("offline cooldown survives reload and manual update bypasses it", async () => {
   let attempts = 0;
-  const stale = {
-    year: 2026,
-    fetchedAt: 0,
-    source: "old",
-    days: {
-      "2026-09-20": { isOffDay: false, name: "调休上班" },
-    },
+  const fetch = async () => {
+    attempts++;
+    throw Error("offline");
   };
-  const b = app(undefined, {
-    cachedCalendar: stale,
-    fetch: async () => {
-      attempts++;
-      throw new Error("offline");
-    },
-  });
-  const fallback = await b.context.loadHolidayCalendar(2026);
-  assert.equal(attempts, 3);
-  assert.equal(fallback.source, "old");
-  assert.equal(fallback.days["2026-09-20"].isOffDay, false);
-  assert.equal((await b.context.loadHolidayCalendar(2026)).source, "old");
-  assert.equal(attempts, 3);
-});
-
-test("all holiday data formats normalize to the same date override shape", () => {
-  const a = app();
-  const first = a.context.parseHolidayCn(
-    {
-      year: 2026,
-      days: [{ date: "2026-09-20", isOffDay: false, name: "国庆节" }],
-    },
-    2026,
-  );
-  const second = a.context.parseShuyzCalendar(
-    {
-      Years: {
-        2026: [
-          {
-            Name: "中秋节",
-            StartDate: "2026-09-25",
-            EndDate: "2026-09-27",
-            CompDays: ["2026-09-20"],
-          },
-        ],
-      },
-    },
-    2026,
-  );
-  assert.equal(first["2026-09-20"].isOffDay, false);
-  assert.equal(second["2026-09-20"].isOffDay, false);
-  assert.equal(second["2026-09-25"].isOffDay, true);
-});
-
-test("compensation workdays override every holiday range regardless of source order", () => {
-  const a = app();
-  const days = a.context.parseShuyzCalendar(
-    {
-      Years: {
-        2026: [
-          {
-            Name: "先声明的补班",
-            StartDate: "2026-09-01",
-            EndDate: "2026-09-01",
-            CompDays: ["2026-09-20"],
-          },
-          {
-            Name: "后出现的假期区间",
-            StartDate: "2026-09-20",
-            EndDate: "2026-09-21",
-            CompDays: [],
-          },
-        ],
-      },
-    },
-    2026,
-  );
-  assert.equal(days["2026-09-20"].isOffDay, false);
+  const a = app(undefined, { fetch });
+  await a.context.requestHolidayRefresh();
+  const b = app(undefined, { fetch });
+  for (const [k, v] of a.storage) b.storage.set(k, v);
+  b.context.initializeHolidayCalendar();
+  await b.context.requestHolidayRefresh();
+  assert.equal(attempts, 2);
+  await b.context.requestHolidayRefresh(true);
+  assert.equal(attempts, 4);
+  assert.equal(b.context.loadHolidayCalendar(2026).source, "test");
 });
 
 test("empty or out-of-month data calculates immediately without holiday requests or warnings", async () => {
@@ -317,48 +309,13 @@ test("empty or out-of-month data calculates immediately without holiday requests
   assert.doesNotMatch(a.get("result").innerHTML, /调休数据暂不可用/);
 });
 
-test("December holiday-cn refresh merges corrections published in the following year file", async () => {
-  const urls = [];
-  const a = app("2026-12-15T12:00:00+08:00", {
-    seedCalendar: false,
-    fetch: async (url) => {
-      urls.push(url);
-      if (/2026\.json$/.test(url))
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            year: 2026,
-            days: [{ date: "2026-12-25", isOffDay: false, name: "普通工作日" }],
-          }),
-        };
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          year: 2027,
-          days: [
-            { date: "2026-12-31", isOffDay: true, name: "元旦调整" },
-            { date: "2027-01-01", isOffDay: true, name: "元旦" },
-          ],
-        }),
-      };
-    },
-  });
-  const calendar = await a.context.loadHolidayCalendar(2026);
-  assert.equal(urls.length, 2);
-  assert.match(urls[1], /2027\.json$/);
-  assert.equal(calendar.days["2026-12-31"].isOffDay, true);
-  assert.equal(calendar.days["2027-01-01"], undefined);
-  assert.equal(calendar.followingYearChecked, true);
-});
-
 test("holiday loading disables recalculation and hides stale totals until complete", async () => {
   let resolveFetch;
   const response = new Promise((resolve) => {
     resolveFetch = resolve;
   });
   const a = app(undefined, { seedCalendar: false, fetch: () => response });
+  a.context.requestHolidayRefresh();
   await a.load({ [day]: { entries: "2026-09-10T19:00:00+08:00" } });
   const processing = a.context.processFile();
   assert.equal(a.get("calculateButton").disabled, true);
@@ -367,10 +324,8 @@ test("holiday loading disables recalculation and hides stale totals until comple
   resolveFetch({
     ok: true,
     status: 200,
-    json: async () => ({
-      year: 2026,
-      days: [{ date: "2026-09-10", isOffDay: false, name: "工作日" }],
-    }),
+    text: async () =>
+      JSON.stringify(require("../ios/App/Holidays/chinese-days.json")),
   });
   await processing;
   assert.equal(a.get("calculateButton").disabled, false);
@@ -383,6 +338,7 @@ test("a newer empty calculation supersedes pending holiday loading without leavi
     resolveFetch = resolve;
   });
   const a = app(undefined, { seedCalendar: false, fetch: () => response });
+  a.context.requestHolidayRefresh();
   await a.load({ [day]: { entries: "2026-09-10T19:00:00+08:00" } });
   const oldCalculation = a.context.processFile();
   assert.equal(a.get("calculateButton").disabled, true);
@@ -393,10 +349,8 @@ test("a newer empty calculation supersedes pending holiday loading without leavi
   resolveFetch({
     ok: true,
     status: 200,
-    json: async () => ({
-      year: 2026,
-      days: [{ date: "2026-09-10", isOffDay: false, name: "工作日" }],
-    }),
+    text: async () =>
+      JSON.stringify(require("../ios/App/Holidays/chinese-days.json")),
   });
   await oldCalculation;
   assert.equal(a.get("calculateButton").disabled, false);
@@ -574,42 +528,46 @@ test("oversized files are rejected before reading their content", async () => {
   assert.match(a.alerts.at(-1), /8 MB/);
 });
 
-test("missing next-year notice does not discard a valid December calendar", async () => {
-  const urls = [];
-  const a = app("2026-12-15T12:00:00+08:00", {
-    seedCalendar: false,
-    fetch: async (url) => {
-      urls.push(url);
-      if (/2026\.json$/.test(url))
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            year: 2026,
-            days: [{ date: "2026-12-31", isOffDay: true, name: "元旦调整" }],
-          }),
-        };
-      throw new Error("next-year notice not published");
-    },
-  });
-  const calendar = await a.context.loadHolidayCalendar(2026);
-  assert.equal(calendar.source, "holiday-cn");
-  assert.equal(calendar.days["2026-12-31"].isOffDay, true);
-  assert.equal(urls.length, 2);
+test("oversized or stale replies cannot replace an extended calendar", async () => {
+  const extended = structuredClone(snapshot);
+  for (const map of [extended.holidays, extended.workdays]) {
+    for (const [key, name] of Object.entries(map))
+      if (key.startsWith("2027")) map[key.replace("2027", "2028")] = name;
+  }
+  const replies = [
+    extended,
+    snapshot,
+    { ...extended, extra: "中".repeat(90000) },
+  ];
+  const a = app(undefined, { fetch: async () => reply(replies.shift()) });
+  assert.equal(await a.context.requestHolidayRefresh(), true);
+  assert.equal(await a.context.requestHolidayRefresh(true), false);
+  assert.equal(
+    a.context.loadHolidayCalendar(2028).days["2028-01-01"].isOffDay,
+    true,
+  );
 });
 
-test("malformed cached holiday entries are discarded instead of marking workdays as unknown", () => {
+test("damaged cached calendar falls back to bundle and browsing uncovered years is offline", () => {
+  let attempts = 0;
   const a = app(undefined, {
-    cachedCalendar: {
-      year: 2026,
-      fetchedAt: Date.now(),
-      source: "old",
-      days: {
-        "2026-09-10": { isOffDay: true },
-      },
+    fetch: async () => {
+      attempts++;
+      throw Error("offline");
     },
   });
-  assert.equal(a.context.readHolidayCache(2026), null);
+  a.storage.set(
+    "overtime-holidays-v2",
+    JSON.stringify({ updated: 0, text: "{}" }),
+  );
+  a.context.BUILT_IN_CHINESE_DAYS = snapshot;
+  a.context.initializeHolidayCalendar();
+  assert.equal(
+    a.context.loadHolidayCalendar(2026).days["2026-01-01"].isOffDay,
+    true,
+  );
+  assert.equal(a.context.loadHolidayCalendar(2030), null);
+  assert.equal(attempts, 0);
 });
 
 test("extra JSON fields named __proto__ remain data during normalization and export", async () => {

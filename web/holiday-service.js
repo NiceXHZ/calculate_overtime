@@ -1,197 +1,174 @@
 "use strict";
 
-const HOLIDAY_CACHE_PREFIX = "overtime-holidays-v1-";
-const HOLIDAY_CACHE_TTL = 7 * 86400000;
-const HOLIDAY_RETRY_DELAY = 5 * 60000;
-const holidayMemoryCache = Object.create(null);
-const holidayRequests = Object.create(null);
-const holidayRetryAfter = Object.create(null);
+const HOLIDAY_CACHE_KEY = "overtime-holidays-v2";
+const HOLIDAY_ATTEMPT_KEY = "overtime-holidays-attempt";
+const HOLIDAY_SOURCES = [
+  "https://registry.npmmirror.com/chinese-days/latest/files/dist/chinese-days.json",
+  "https://cdn.jsdelivr.net/npm/chinese-days/dist/chinese-days.json",
+];
+const HOLIDAY_LIMIT = 262144;
+let holidayMemoryCache = Object.create(null);
+let holidayRequest = null;
+let holidayUpdated = null;
+let holidayAttempted = null;
+let holidayLastYear = 0;
 
-function fetchHolidayJson(url) {
-  var controller =
-    typeof AbortController === "function" ? new AbortController() : null;
-  var timer = setTimeout(function () {
-    if (controller) controller.abort();
-  }, 5000);
-  return fetch(url, controller ? { signal: controller.signal } : {})
-    .then(function (response) {
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      return response.json();
-    })
-    .finally(function () {
-      clearTimeout(timer);
-    });
-}
-
-function readHolidayCache(year) {
-  try {
-    var raw = localStorage.getItem(HOLIDAY_CACHE_PREFIX + year);
-    if (!raw) return null;
-    var cached = JSON.parse(raw);
-    if (
-      !cached ||
-      cached.year !== year ||
-      !Number.isFinite(cached.fetchedAt) ||
-      cached.fetchedAt < 0 ||
-      cached.fetchedAt > Date.now() + 300000 ||
-      typeof cached.source !== "string" ||
-      !cached.days ||
-      typeof cached.days !== "object" ||
-      Array.isArray(cached.days)
-    )
-      return null;
-    Object.keys(cached.days).forEach(function (dateStr) {
-      parseDateKey(dateStr);
+function parseChineseDays(data) {
+  const calendars = Object.create(null);
+  const counts = Object.create(null);
+  const workYears = new Set();
+  let lastYear = 0;
+  for (const off of [true, false]) {
+    const dates = off ? data.holidays : data.workdays;
+    if (!dates || typeof dates !== "object" || Array.isArray(dates))
+      throw Error("日历格式无效");
+    for (const [key, value] of Object.entries(dates)) {
+      const year = Number(key.slice(0, 4));
       if (
-        !cached.days[dateStr] ||
-        typeof cached.days[dateStr].isOffDay !== "boolean" ||
-        typeof cached.days[dateStr].name !== "string"
+        !/^\d{4}-\d{2}-\d{2}$/.test(key) ||
+        year < 2004 ||
+        new Date(key + "T00:00:00Z").toISOString().slice(0, 10) !== key ||
+        typeof value !== "string"
       )
-        throw new Error("缓存日期无效");
-    });
-    return cached;
-  } catch (err) {
-    try {
-      localStorage.removeItem(HOLIDAY_CACHE_PREFIX + year);
-    } catch (_) {}
-    return null;
-  }
-}
-
-function writeHolidayCache(calendar) {
-  try {
-    localStorage.setItem(
-      HOLIDAY_CACHE_PREFIX + calendar.year,
-      JSON.stringify(calendar),
-    );
-  } catch (err) {
-    console.warn("无法保存节假日缓存：", err);
-  }
-}
-
-async function refreshHolidayCalendar(year, staleCache) {
-  var sources = [
-    {
-      name: "holiday-cn",
-      load: async function () {
-        var days = parseHolidayCn(
-          await fetchHolidayJson(
-            "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/" +
-              year +
-              ".json",
-          ),
-          year,
-        );
-        var followingYearChecked = false;
-        var now = new Date();
-        // The following year's notice can contain corrections for late December.
-        if (now.getFullYear() === year && now.getMonth() === 11) {
-          followingYearChecked = true;
-          try {
-            var followingDays = parseHolidayCn(
-              await fetchHolidayJson(
-                "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/" +
-                  (year + 1) +
-                  ".json",
-              ),
-              year + 1,
-            );
-            Object.keys(followingDays).forEach(function (dateStr) {
-              if (dateStr.indexOf(year + "-") === 0)
-                days[dateStr] = followingDays[dateStr];
-            });
-          } catch (err) {
-            console.warn("下一年度通知尚不可用，保留本年度节假日", err);
-          }
-        }
-        return { days: days, followingYearChecked: followingYearChecked };
-      },
-    },
-    {
-      name: "china-holiday-calender",
-      load: async function () {
-        return {
-          days: parseShuyzCalendar(
-            await fetchHolidayJson(
-              "https://www.shuyz.com/githubfiles/china-holiday-calender/master/holidayAPI.json",
-            ),
-            year,
-          ),
-        };
-      },
-    },
-    {
-      name: "Timor",
-      load: async function () {
-        return {
-          days: parseTimorCalendar(
-            await fetchHolidayJson(
-              "https://timor.tech/api/holiday/year/" + year,
-            ),
-          ),
-        };
-      },
-    },
-  ];
-
-  for (var i = 0; i < sources.length; i++) {
-    try {
-      var source = sources[i];
-      var loaded = await source.load();
-      var calendar = {
-        year: year,
-        fetchedAt: Date.now(),
-        source: source.name,
-        days: loaded.days,
-        followingYearChecked: loaded.followingYearChecked === true,
+        throw Error("日历日期无效");
+      const calendar = (calendars[year] ??= {
+        year,
+        days: Object.create(null),
+      });
+      if (calendar.days[key]) throw Error("放假和补班日期冲突");
+      calendar.days[key] = {
+        isOffDay: off,
+        name: value.split(",")[1] || (off ? "节假日" : "调休上班"),
       };
-      delete holidayRetryAfter[year];
-      writeHolidayCache(calendar);
-      return calendar;
-    } catch (err) {
-      console.warn("节假日数据源不可用：" + sources[i].name, err);
+      if (off) {
+        counts[year] = (counts[year] || 0) + 1;
+        lastYear = Math.max(year, lastYear);
+      } else {
+        if (year > lastYear) throw Error("补班日期超出日历范围");
+        workYears.add(year);
+      }
     }
   }
-  holidayRetryAfter[year] = Date.now() + HOLIDAY_RETRY_DELAY;
-  return staleCache;
+  if (lastYear < 2027) throw Error("日历覆盖年份不足");
+  for (let year = 2004; year <= lastYear; year++) {
+    if (
+      (counts[year] || 0) < 20 ||
+      !workYears.has(year) ||
+      !Object.hasOwn(data.holidays, year + "-01-01") ||
+      !Object.hasOwn(data.holidays, year + "-10-01")
+    )
+      throw Error("日历不完整");
+  }
+  return { calendars, lastYear };
+}
+
+function installHolidayCalendar(data, source, updated) {
+  const { calendars, lastYear } = parseChineseDays(data);
+  if (lastYear < holidayLastYear) throw Error("日历覆盖年份回退");
+  for (const calendar of Object.values(calendars)) calendar.source = source;
+  holidayMemoryCache = calendars;
+  holidayLastYear = lastYear;
+  holidayUpdated = updated;
+}
+
+function initializeHolidayCalendar() {
+  try {
+    holidayAttempted =
+      Number(localStorage.getItem(HOLIDAY_ATTEMPT_KEY)) || null;
+    const saved = JSON.parse(localStorage.getItem(HOLIDAY_CACHE_KEY));
+    if (
+      saved &&
+      Number.isFinite(saved.updated) &&
+      saved.updated <= Date.now() &&
+      new TextEncoder().encode(saved.text).length <= HOLIDAY_LIMIT
+    ) {
+      installHolidayCalendar(
+        JSON.parse(saved.text),
+        "chinese-days 缓存",
+        saved.updated,
+      );
+      return;
+    }
+  } catch (_) {
+    /* Private browsing or damaged cache. */
+  }
+  try {
+    installHolidayCalendar(BUILT_IN_CHINESE_DAYS, "内置 chinese-days", null);
+    return;
+  } catch (_) {
+    /* Independent offline fallback below. */
+  }
+  if (typeof BUILT_IN_HOLIDAYS !== "undefined") {
+    for (const [key, notice] of Object.entries(BUILT_IN_HOLIDAYS)) {
+      const year = Number(key);
+      holidayMemoryCache[year] = {
+        year,
+        source: "内置 holiday-cn",
+        days: parseHolidayCn(notice, year),
+      };
+    }
+  }
+}
+
+async function downloadHolidayCalendar() {
+  holidayAttempted = Date.now();
+  try {
+    localStorage.setItem(HOLIDAY_ATTEMPT_KEY, String(holidayAttempted));
+  } catch (_) {}
+  for (const url of HOLIDAY_SOURCES) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      if (response.status !== 200) throw Error("HTTP " + response.status);
+      const text = await response.text();
+      if (new TextEncoder().encode(text).length > HOLIDAY_LIMIT)
+        throw Error("日历过大");
+      const updated = Date.now();
+      installHolidayCalendar(JSON.parse(text), "chinese-days", updated);
+      try {
+        localStorage.setItem(
+          HOLIDAY_CACHE_KEY,
+          JSON.stringify({ text, updated }),
+        );
+      } catch (error) {
+        console.warn("节假日安排仅本次生效", error);
+      }
+      return true;
+    } catch (error) {
+      console.warn("节假日数据源不可用", url, error);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return false;
+}
+
+function requestHolidayRefresh(force = false) {
+  if (holidayRequest) return holidayRequest;
+  const now = Date.now();
+  const recent = (time, interval) =>
+    Number.isFinite(time) && time <= now && now - time < interval;
+  if (
+    !force &&
+    (recent(holidayUpdated, 7 * 86400000) || recent(holidayAttempted, 3600000))
+  )
+    return null;
+  holidayRequest = downloadHolidayCalendar().finally(() => {
+    holidayRequest = null;
+  });
+  return holidayRequest;
 }
 
 function loadHolidayCalendar(year) {
-  var cached = holidayMemoryCache[year] || readHolidayCache(year);
-  var now = new Date();
-  var needsDecemberRefresh =
-    cached &&
-    cached.source.includes("holiday-cn") &&
-    now.getFullYear() === year &&
-    now.getMonth() === 11 &&
-    cached.followingYearChecked !== true;
-  if (
-    cached &&
-    !needsDecemberRefresh &&
-    Date.now() - cached.fetchedAt < HOLIDAY_CACHE_TTL
-  ) {
-    holidayMemoryCache[year] = cached;
-    return cached;
-  }
-  if (holidayRetryAfter[year] && Date.now() < holidayRetryAfter[year])
-    return cached;
-  return requestHolidayRefresh(year, cached);
-}
-
-function requestHolidayRefresh(year, cached) {
-  if (!holidayRequests[year]) {
-    holidayRequests[year] = refreshHolidayCalendar(year, cached)
-      .then(function (calendar) {
-        if (calendar) holidayMemoryCache[year] = calendar;
-        return calendar;
-      })
-      .catch(function (err) {
-        console.warn("节假日数据加载失败：", err);
-        return cached;
-      })
-      .finally(function () {
-        delete holidayRequests[year];
-      });
-  }
-  return holidayRequests[year];
+  // Navigating months never starts a download. Only wait for an ongoing
+  // update if there is no local coverage for the selected year.
+  return (
+    holidayMemoryCache[year] ||
+    (holidayRequest &&
+      holidayRequest.then(() => holidayMemoryCache[year] || null))
+  );
 }

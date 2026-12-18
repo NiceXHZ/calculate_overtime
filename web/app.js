@@ -455,8 +455,7 @@ async function processFile() {
   );
   let calendar = needs
     ? null
-    : holidayMemoryCache[Number(month.slice(0, 4))] ||
-      readHolidayCache(Number(month.slice(0, 4)));
+    : holidayMemoryCache[Number(month.slice(0, 4))] || null;
   if (needs) {
     calendar = loadHolidayCalendar(Number(month.slice(0, 4)));
     if (calendar && typeof calendar.then === "function") {
@@ -506,9 +505,6 @@ async function processFile() {
           cutoff +
           " 后计入加班"
         : "工作日 " + cutoff + " 后计入加班 · 休息日取首末间隔");
-    $("holidaySource").textContent = calendar
-      ? calendar.source + " · " + month.slice(0, 4) + " 年"
-      : "内置 2025、2026 年安排，其他年份尝试联网获取";
     renderCalendar(summary);
     renderRecords();
     renderInsights(summary);
@@ -526,6 +522,9 @@ async function processFile() {
 }
 
 function renderCalendar(summary, loading = false) {
+  const calendar = summary
+    ? currentCalendar
+    : holidayMemoryCache[Number(selectedMonth.slice(0, 4))];
   const range = monthRange(selectedMonth),
     today = localDateKey(new Date());
   const indexed = new Map(
@@ -539,7 +538,7 @@ function renderCalendar(summary, loading = false) {
     const date = selectedMonth + "-" + String(number).padStart(2, "0");
     const day = indexed.get(date),
       level = heatLevel(day ? day.durationSec : 0);
-    const classification = dayClassification(date, currentCalendar);
+    const classification = dayClassification(date, calendar);
     const label =
       date +
       "，" +
@@ -1302,30 +1301,38 @@ function updateCutoff() {
   if (dataLoaded && !loadingData) processFile();
   return true;
 }
-async function refreshHolidays() {
-  const year = Number(selectedMonth.slice(0, 4));
-  $("refreshHolidaysButton").disabled = true;
-  $("refreshHolidaysButton").textContent = "更新中…";
+function showHolidaySource() {
+  $("holidaySource").textContent = holidayLastYear
+    ? holidayMemoryCache[2004].source + " · 2004–" + holidayLastYear + " 年"
+    : "完整日历不可用，优先使用本地安排";
+}
+
+async function refreshHolidays(manual = false) {
+  const request = requestHolidayRefresh(manual);
+  if (!request) return;
+  const button = $("refreshHolidaysButton");
+  if (manual) {
+    button.disabled = true;
+    button.textContent = "更新中…";
+  }
   try {
-    const old = holidayMemoryCache[year] || readHolidayCache(year);
-    const updated = await requestHolidayRefresh(year, old);
-    if (updated) holidayMemoryCache[year] = updated;
-    if (
-      year === Number(selectedMonth.slice(0, 4)) &&
-      dataLoaded &&
-      !loadingData
-    )
-      await processFile();
-    notify(
-      updated && updated !== old
-        ? "节假日安排已更新"
-        : "网络暂不可用，已保留原有安排",
-      false,
-      !updated || updated === old,
-    );
+    const updated = await request;
+    if (updated) {
+      showHolidaySource();
+      if (dataLoaded && !loadingData && !calculating) await processFile();
+      else if (!dataLoaded) renderCalendar(null);
+    }
+    if (manual)
+      notify(
+        updated ? "节假日安排已更新" : "更新失败，已保留原有安排",
+        false,
+        !updated,
+      );
   } finally {
-    $("refreshHolidaysButton").disabled = false;
-    $("refreshHolidaysButton").textContent = "刷新安排";
+    if (manual) {
+      button.disabled = false;
+      button.textContent = "刷新安排";
+    }
   }
 }
 
@@ -1394,18 +1401,9 @@ function initializeApp() {
   } catch {
     /* A corrupt preference must not prevent importing a backup. */
   }
-  if (typeof BUILT_IN_HOLIDAYS !== "undefined") {
-    for (const year of Object.keys(BUILT_IN_HOLIDAYS)) {
-      const cached = readHolidayCache(Number(year));
-      holidayMemoryCache[year] = cached || {
-        year: Number(year),
-        source: "内置 holiday-cn",
-        fetchedAt: Date.now(),
-        days: parseHolidayCn(BUILT_IN_HOLIDAYS[year], Number(year)),
-        followingYearChecked: false,
-      };
-    }
-  }
+  initializeHolidayCalendar();
+  showHolidaySource();
+  refreshHolidays();
   applyPreferences();
   updateFileUi();
   updateMonthUi();
@@ -1545,7 +1543,7 @@ function initializeApp() {
   on("settingsDone", "click", () => {
     if (updateCutoff()) closeDialog("settingsOverlay");
   });
-  on("refreshHolidaysButton", "click", refreshHolidays);
+  on("refreshHolidaysButton", "click", () => refreshHolidays(true));
   document
     .querySelectorAll("[data-close]")
     .forEach((button) =>
@@ -1603,6 +1601,7 @@ function initializeApp() {
     }
   });
   document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshHolidays();
     if (document.hidden) persistDraft();
     else if (dataLoaded && !loadingData) processFile();
     else {

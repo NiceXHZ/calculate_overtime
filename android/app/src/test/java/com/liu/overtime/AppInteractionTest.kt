@@ -23,14 +23,14 @@ class AppInteractionTest {
         compose.onNodeWithText("设置").performClick()
         compose.onNodeWithText("工作日下班时间").performScrollTo().performClick()
         deliverShortcut(com.liu.overtime.shortcuts.ShortcutAction.RECORDS)
-        compose.onNodeWithText("打卡记录").assertIsDisplayed()
+        compose.onNodeWithText("打卡明细").assertIsDisplayed()
         compose.onNodeWithText("完成").assertDoesNotExist()
         deliverShortcut(com.liu.overtime.shortcuts.ShortcutAction.ADD)
         compose.onNodeWithText("补录打卡").assertIsDisplayed()
-        compose.onNodeWithText("日期").performClick()
+        compose.onNodeWithText("打卡日期").performClick()
         deliverShortcut(com.liu.overtime.shortcuts.ShortcutAction.ADD)
         compose.onNodeWithContentDescription("月份滚轮").assertIsDisplayed()
-        compose.onNodeWithText("保存打卡").assertIsDisplayed()
+        compose.onNodeWithText("保存").assertIsDisplayed()
     }
 
     @Test fun shortcutPunchWaitsForUnlockAndIsNotReplayedAfterRecreation() {
@@ -83,7 +83,7 @@ class AppInteractionTest {
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(before, store.state.value.records.sumOf { it.punches.size }) }
-        compose.onNodeWithText("打卡记录").assertIsDisplayed()
+        compose.onNodeWithText("打卡明细").assertIsDisplayed()
         compose.onNodeWithContentDescription("今天").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it() }
         compose.mainClock.advanceTimeBy(32)
         compose.waitForIdle()
@@ -104,11 +104,11 @@ class AppInteractionTest {
         compose.onNodeWithText("撤销").performClick()
         compose.waitUntil(10_000) { store.state.value.records.sumOf { it.punches.size } == before }
         compose.onNodeWithText("记录").performClick()
-        compose.onNodeWithText("打卡记录").assertIsDisplayed()
+        compose.onNodeWithText("打卡明细").assertIsDisplayed()
         compose.onNodeWithText("统计").performClick()
-        compose.onNodeWithText("时间统计").assertIsDisplayed()
+        compose.onNodeWithText("加班月报").assertIsDisplayed()
         compose.onNodeWithText("设置").performClick()
-        compose.onNodeWithText("偏好设置").assertIsDisplayed()
+        compose.onNodeWithContentDescription("设置").assertIsSelected()
         compose.runOnIdle {
             MainActivity::class.java.getDeclaredMethod("onNewIntent",android.content.Intent::class.java).apply { isAccessible = true }
                 .invoke(compose.activity,android.content.Intent(compose.activity.intent).putExtra(MainActivity.EXTRA_SHOW_TODAY,true))
@@ -145,32 +145,37 @@ class AppInteractionTest {
         compose.waitUntil(15_000) { store.state.value.loaded }
         val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.liu.overtime.ui.MainViewModel::class.java]
         compose.runOnIdle { vm.updatePreferences(com.liu.overtime.ui.Preferences(glass = false)) }
-        compose.onNodeWithText("补卡").performClick()
-        compose.onNodeWithText("保存打卡").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("补录").performClick()
+        compose.onNodeWithText("保存").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithContentDescription("打卡时间").performClick()
         compose.onNodeWithContentDescription("小时滚轮").assertIsDisplayed()
         capture("punch-time")
         compose.runOnIdle { vm.updatePreferences { it.copy(dark = "dark") } }
         capture("punch-time-dark")
         compose.runOnIdle { vm.updatePreferences { it.copy(dark = "light") } }
-        compose.onNodeWithText("日期").performClick()
+        compose.onNodeWithText("打卡日期").performClick()
         compose.onNodeWithContentDescription("月份滚轮").assertIsDisplayed()
-        compose.onNodeWithText("保存打卡").assertIsDisplayed()
+        compose.onNodeWithText("保存").assertIsDisplayed()
         capture("punch-date")
+        compose.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(20f, 20f)) }
+        compose.onNodeWithContentDescription("月份滚轮").assertDoesNotExist()
+        compose.onNodeWithText("补录打卡").assertIsDisplayed()
+        capture("punch-compact")
         val before = store.state.value.records.sumOf { it.punches.size }
-        compose.onNodeWithText("保存打卡").performClick()
+        compose.onNodeWithText("保存").performClick()
         compose.waitUntil(10_000) { store.state.value.records.sumOf { it.punches.size } == before + 1 }
         compose.onNodeWithText("记录").performClick()
         val dayLabel = java.time.LocalDate.now(com.liu.overtime.domain.WorkZone)
-            .format(java.time.format.DateTimeFormatter.ofPattern("M月d日 EEEE", java.util.Locale.CHINA))
+            .format(java.time.format.DateTimeFormatter.ofPattern("MM月dd日 EEE", java.util.Locale.CHINA))
         compose.onNodeWithText(dayLabel).performClick()
         capture("day-detail")
         compose.onNodeWithContentDescription("删除第 1 次打卡").performClick()
-        compose.onNodeWithText("删除打卡").assertIsDisplayed()
+        compose.onNodeWithText("确认删除").assertIsDisplayed()
         capture("delete-confirmation")
         compose.onNodeWithText("取消").performClick()
         compose.onNodeWithContentDescription("删除第 1 次打卡").assertIsDisplayed()
         compose.runOnIdle { assertEquals(before + 1, store.state.value.records.sumOf { it.punches.size }) }
-        compose.onNodeWithContentDescription("关闭$dayLabel").performClick()
+        compose.onNodeWithContentDescription("关闭打卡明细 · ${java.time.LocalDate.now(com.liu.overtime.domain.WorkZone)}").performClick()
         compose.onNodeWithText("设置").performClick()
         compose.onNodeWithText("工作日下班时间").performScrollTo().performClick()
         val actions = compose.onNodeWithContentDescription("小时滚轮").fetchSemanticsNode()
@@ -189,11 +194,12 @@ class AppInteractionTest {
         capture("cutoff")
         compose.onNodeWithText("完成").assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(java.time.LocalTime.of(chosenHour, 30), vm.preferences.value.cutoff) }
-        compose.onNodeWithText("恢复最近副本").performScrollTo().performClick()
-        compose.onNodeWithText("恢复副本").assertIsDisplayed()
+        compose.onNodeWithTag("main-page").performScrollToNode(hasText("恢复最近一次有效副本"))
+        compose.onNodeWithText("恢复最近一次有效副本").performScrollTo().performClick()
+        compose.onNodeWithText("用最近有效副本替换").assertIsDisplayed()
         capture("restore-confirmation")
         compose.onNodeWithText("取消").performClick()
-        compose.onNodeWithText("刻度音效").performScrollTo()
+        compose.onNodeWithTag("main-page").performScrollToNode(hasText("刻度音效"))
         compose.onNodeWithContentDescription("刻度音效").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it() }
         compose.onNodeWithContentDescription("轻触震动").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it() }
         compose.runOnIdle {
@@ -221,18 +227,20 @@ class AppInteractionTest {
             androidx.lifecycle.ViewModelProvider(compose.activity)[com.liu.overtime.ui.MainViewModel::class.java]
                 .updatePreferences(com.liu.overtime.ui.Preferences(glass = false, dark = "dark"))
         }
-        compose.onNodeWithTag("main-page").performScrollToNode(hasText("补卡"))
-        compose.onNodeWithText("补卡").performClick()
-        compose.onNodeWithText("保存打卡").assertIsDisplayed()
+        compose.onNodeWithTag("main-page").performScrollToNode(hasText("补录"))
+        compose.onNodeWithText("补录").performScrollTo()
+        compose.onNodeWithText("补录").performClick()
+        compose.onNodeWithText("保存").assertIsDisplayed()
+        compose.onNodeWithContentDescription("打卡时间").performClick()
         compose.onNodeWithContentDescription("小时滚轮").assertIsDisplayed()
-        val save = compose.onNodeWithText("保存打卡").fetchSemanticsNode().boundsInRoot
+        val save = compose.onNodeWithText("保存").fetchSemanticsNode().boundsInRoot
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
         assertTrue(save.bottom <= root.bottom)
         assertTrue(save.top >= root.top)
         capture("punch-landscape-dark")
         compose.onNodeWithContentDescription("关闭补录打卡").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("保存打卡").assertDoesNotExist()
+        compose.onNodeWithText("保存").assertDoesNotExist()
         compose.onNodeWithTag("main-page").performScrollToNode(hasText("记录打卡"))
         compose.onNodeWithText("记录打卡").assertIsDisplayed()
     }
@@ -247,10 +255,10 @@ class AppInteractionTest {
         store.import(com.liu.overtime.domain.RecordCodec.encode(listOf(com.liu.overtime.domain.DayRecord(date, (0 until 1000).map { start.plusSeconds(it.toLong()) }))))
         compose.onNodeWithTag("main-page").performScrollToNode(hasTestTag("today-punch-list"))
         assertTrue(compose.onAllNodes(hasContentDescription("删除第", substring = true)).fetchSemanticsNodes().size < 30)
-        compose.onNodeWithTag("today-punch-list").performScrollToNode(hasContentDescription("删除第 1000 次打卡"))
-        compose.onNodeWithContentDescription("删除第 1000 次打卡").assertIsDisplayed()
+        compose.onNodeWithText("仅显示最近 10 个打卡时间", substring = true).assertExists()
+        compose.onNodeWithText("管理今日记录").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("记录").performClick()
-        val dayLabel = date.format(java.time.format.DateTimeFormatter.ofPattern("M月d日 EEEE", java.util.Locale.CHINA))
+        val dayLabel = date.format(java.time.format.DateTimeFormatter.ofPattern("MM月dd日 EEE", java.util.Locale.CHINA))
         compose.waitUntil(10_000) { compose.onAllNodesWithText(dayLabel).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(dayLabel).performClick()
         compose.onNodeWithTag("sheet-record-list").performScrollToNode(hasContentDescription("删除第 1000 次打卡"))

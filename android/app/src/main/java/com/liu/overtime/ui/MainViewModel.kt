@@ -11,8 +11,6 @@ import com.liu.overtime.widget.WidgetPinRequests
 import com.liu.overtime.widget.QuickPunchFeedback
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.time.*
 
 data class Preferences(
@@ -22,7 +20,14 @@ data class Preferences(
     val pickerSound: Boolean = true,
     val pickerHaptics: Boolean = true,
     val quickPunchHaptics: Boolean = true,
+    val haptics: Boolean = true,
 )
+sealed interface EntrySave {
+    data object Idle : EntrySave
+    data object Saving : EntrySave
+    data object Saved : EntrySave
+    data class Failed(val reason: String) : EntrySave
+}
 data class Notice(val text: String, val undo: Instant? = null, val undoRevision: Long? = null)
 data class MonthSummary(val month: YearMonth, val days: List<DaySummary>)
 
@@ -37,17 +42,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { LocalTime.parse(shared.getString("cutoff", "17:30")) }.getOrDefault(LocalTime.of(17,30)),
         shared.getBoolean("glass", true), shared.getString("dark", "system") ?: "system",
         shared.getBoolean("pickerSound", true), shared.getBoolean("pickerHaptics", true),
-        shared.getBoolean(QuickPunchFeedback.PreferenceKey, true)))
+        shared.getBoolean(QuickPunchFeedback.PreferenceKey, true), shared.getBoolean("haptics", true)))
     val preferences = mutablePrefs.asStateFlow()
     val month = MutableStateFlow(YearMonth.now(WorkZone))
     // No timer work while the UI has no lifecycle-active collectors.
-    val clock = minuteClock { year ->
-        val local = withContext(Dispatchers.IO) { holidays.read(year) }
-        todayCalendar.value = local
-        if (needsRefresh(local)) refreshYear(year)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0), ZonedDateTime.now(WorkZone))
-    val calendar = MutableStateFlow(HolidayCalendar(emptyMap(), "正在读取节假日…"))
-    val todayCalendar = MutableStateFlow(HolidayCalendar(emptyMap(), "正在读取节假日…"))
+    val clock = minuteClock { checkHolidays() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), ZonedDateTime.now(WorkZone))
+    val calendar = MutableStateFlow(HolidayCalendar(emptyMap()))
     val refreshing = MutableStateFlow(false)
     val busy = MutableStateFlow(false)
     private val messages = kotlinx.coroutines.channels.Channel<Notice>(kotlinx.coroutines.channels.Channel.BUFFERED)
@@ -58,57 +59,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.distinctUntilChanged().mapLatest { input ->
         withContext(Dispatchers.Default) { MonthSummary(input.month, Overtime.month(input.records, input.month, input.holidays, input.cutoff)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), MonthSummary(month.value, emptyList()))
-    val currentMonthTotal = combine(state, clock.map { YearMonth.from(it) }.distinctUntilChanged(), todayCalendar, preferences) { records, currentMonth, holidays, prefs ->
-        SummaryInput(records.records, currentMonth, holidays.days, prefs.cutoff)
-    }.distinctUntilChanged().mapLatest { input ->
-        withContext(Dispatchers.Default) { Overtime.month(input.records, input.month, input.holidays, input.cutoff).sumOf { it.seconds } }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), 0L)
-    private val refreshMutex = Mutex()
-    private val pendingYears = mutableSetOf<Int>()
-    private val retryAfter = mutableMapOf<Int, Long>()
-    private fun needsRefresh(calendar: HolidayCalendar) = calendar.updated == 0L || System.currentTimeMillis() - calendar.updated > 7 * 86400_000L
-    private fun refreshYear(year: Int, notify: Boolean = false) {
-        if (!notify && android.os.SystemClock.elapsedRealtime() < (retryAfter[year] ?: 0L)) return
-        if (!pendingYears.add(year)) return
+    private fun checkHolidays(manual: Boolean = false) {
+        if (refreshing.value) return
         refreshing.value = true
         viewModelScope.launch {
             try {
-                refreshMutex.withLock {
-                    // Rapid month navigation must neither wait for old HTTP calls nor queue unlimited downloads.
-                    if (year != month.value.year && year != LocalDate.now(WorkZone).year) return@withLock
-                    val result = withContext(Dispatchers.IO) { holidays.refresh(year) }
-                    if (result.refreshFailed) retryAfter[year] = android.os.SystemClock.elapsedRealtime() + 5 * 60_000L
-                    else retryAfter.remove(year)
-                    if (month.value.year == year) calendar.value = result
-                    if (year == LocalDate.now(WorkZone).year) todayCalendar.value = result
-                    if (notify) messages.send(Notice(result.message))
+                if (calendar.value.days.isEmpty()) {
+                    calendar.value = withContext(Dispatchers.IO) { holidays.read() }
                 }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (notify) messages.send(Notice(e.message ?: "节假日更新失败")) }
-            finally { pendingYears.remove(year); refreshing.value = pendingYears.isNotEmpty() }
-        }
-    }
-    init {
-        viewModelScope.launch(Dispatchers.IO) { store.load() }
-        viewModelScope.launch {
-            month.map { it.year }.distinctUntilChanged().collectLatest { year ->
-                val local = withContext(Dispatchers.IO) { holidays.read(year) }
-                calendar.value = local
-                if (year == LocalDate.now(WorkZone).year) todayCalendar.value = local
-                if (needsRefresh(local)) refreshYear(year)
-            }
+                val current = calendar.value
+                val result = withContext(Dispatchers.IO) { holidays.refresh(current, manual) }
+                calendar.value = result
+                if (manual) messages.send(Notice(when {
+                    result.refreshFailed -> result.message(month.value.year)
+                    result.days == current.days -> "已检查，节假日安排没有变化。"
+                    else -> "已更新，统计已按新安排重新计算。"
+                }))
+            } finally { refreshing.value = false }
         }
     }
 
-    private fun action(block: suspend () -> Notice) {
-        if (busy.value) return
+    init {
+        viewModelScope.launch(Dispatchers.IO) { store.load() }
+        checkHolidays()
+    }
+
+    private val entry = MutableStateFlow<EntrySave>(EntrySave.Idle)
+    val entrySave = entry.asStateFlow()
+    fun clearEntryResult() { if (entry.value != EntrySave.Saving) entry.value = EntrySave.Idle }
+
+    private fun action(backfill: Boolean = false, block: suspend () -> Notice) {
+        if (busy.value) {
+            if (backfill && entry.value != EntrySave.Saving) entry.value = EntrySave.Failed("正在保存，请稍后再试")
+            return
+        }
+        if (backfill) entry.value = EntrySave.Saving
         viewModelScope.launch {
             busy.value = true
             try {
-                val notice = withContext(Dispatchers.IO) { block().also { AttendanceWidget.updateAll(context) } }
+                val notice = withContext(Dispatchers.IO) {
+                    val result = block()
+                    // A launcher refresh failure must never turn a committed punch into a retry.
+                    try { AttendanceWidget.updateAll(context) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { return@withContext result.copy(text = result.text + "，小组件稍后刷新") }
+                    result
+                }
+                if (backfill) entry.value = EntrySave.Saved
                 messages.send(notice)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { messages.send(Notice(e.message ?: "操作失败，请重试")) }
+            catch (e: Exception) {
+                val reason = e.message ?: "操作失败，请重试"
+                if (backfill) entry.value = EntrySave.Failed(reason) else messages.send(Notice(reason))
+            }
             finally { busy.value = false }
         }
     }
@@ -122,7 +125,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         else punch()
     }
     fun undo(instant: Instant, revision: Long? = null) = action { store.undoPunch(instant, revision); Notice("已撤销本次打卡") }
-    fun add(date: LocalDate, time: LocalTime) = action {
+    fun add(date: LocalDate, time: LocalTime) = action(backfill = true) {
         require(!date.isAfter(LocalDate.now(WorkZone))) { "不能补录未来日期" }
         val instant = date.atTime(time).atZone(WorkZone).toInstant()
         require(!instant.isAfter(Instant.now())) { "不能补录未来时间" }
@@ -130,17 +133,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         Notice("补卡已保存", result.instant, result.revision)
     }
     fun remove(date: LocalDate, index: Int, expected: Instant? = null) = action { store.remove(date, index, expected); Notice("已删除，修改前副本已保留") }
-    fun import(uri: Uri) = action {
+    fun import(uri: Uri, replace: Boolean = false) = action {
         val text = context.contentResolver.openInputStream(uri)?.use {
             val bytes = it.readLimited(RecordCodec.MAX_BYTES)
-            bytes.toString(Charsets.UTF_8)
+            bytes.decodeToString(throwOnInvalidSequence = true)
         } ?: error("无法打开文件")
-        Notice("导入完成，新增 ${store.import(text)} 条打卡；原有记录已保留")
+        if (replace) {
+            store.replace(text)
+            Notice("已用所选文件替换本机记录")
+        } else Notice("导入完成，新增 ${store.import(text)} 条打卡；原有记录已保留")
     }
     fun export(uri: Uri, csv: Boolean, exportMonth: YearMonth = month.value) = action {
         store.load()
         check(store.state.value.error == null) { store.state.value.error.orEmpty() }
-        val text = if (csv) Overtime.csv(Overtime.month(store.state.value.records, exportMonth, holidays.read(exportMonth.year).days, preferences.value.cutoff)) else store.export()
+        val text = if (csv) Overtime.csv(Overtime.month(store.state.value.records, exportMonth, calendar.value.days.ifEmpty { holidays.read().days }, preferences.value.cutoff)) else store.export()
         context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(text) } ?: error("无法写入所选位置")
         shared.edit().putLong("lastExport", System.currentTimeMillis()).apply()
         Notice(if (csv) "本月 CSV 已导出" else "完整 JSON 备份已导出，可直接在网页端导入")
@@ -151,15 +157,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (previous == value) return
         mutablePrefs.value = value
         shared.edit().putString("cutoff", value.cutoff.toString()).putBoolean("glass", value.glass).putString("dark", value.dark)
-            .putBoolean("pickerSound", value.pickerSound).putBoolean("pickerHaptics", value.pickerHaptics)
+            .putBoolean("haptics", value.haptics).putBoolean("pickerSound", value.pickerSound).putBoolean("pickerHaptics", value.pickerHaptics)
             .putBoolean(QuickPunchFeedback.PreferenceKey, value.quickPunchHaptics).apply()
         if (previous.dark != value.dark) viewModelScope.launch(Dispatchers.IO) { AttendanceWidget.updateAll(context) }
     }
     fun updatePreferences(transform: (Preferences) -> Preferences) = updatePreferences(transform(preferences.value))
-    fun refreshHolidays() {
-        if (refreshing.value) return
-        refreshYear(month.value.year, notify = true)
-    }
+    fun refreshHolidays() = checkHolidays(manual = true)
 }
 
 private data class SummaryInput(val records: List<DayRecord>, val month: YearMonth, val holidays: Map<LocalDate, Holiday>, val cutoff: LocalTime)

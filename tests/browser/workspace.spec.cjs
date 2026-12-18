@@ -538,24 +538,28 @@ test("slow holiday response cannot overwrite a newly selected month or enable st
   let release;
   const held = new Promise((resolve) => (release = resolve));
   let requested = false;
-  await page.route("https://cdn.jsdelivr.net/**/2027.json", async (route) => {
-    requested = true;
-    await held;
-    await route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify({
-        year: 2027,
-        days: [{ date: "2027-01-01", isOffDay: true, name: "元旦" }],
-      }),
-    });
-  });
+  await page.route(
+    "https://registry.npmmirror.com/**/chinese-days.json",
+    async (route) => {
+      requested = true;
+      await held;
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(
+          require("../../ios/App/Holidays/chinese-days.json"),
+        ),
+      });
+    },
+  );
+  await page.addInitScript(() => localStorage.clear());
+  await page.reload();
   await page.locator("#fileInput").setInputFiles({
     name: "future.json",
     mimeType: "application/json",
     buffer: Buffer.from(
       JSON.stringify({
-        "2027-01-01": {
-          entries: ["2027-01-01T09:00:00+08:00", "2027-01-01T18:00:00+08:00"],
+        "2028-01-01": {
+          entries: ["2028-01-01T09:00:00+08:00", "2028-01-01T18:00:00+08:00"],
         },
       }),
     ),
@@ -594,4 +598,38 @@ test("moving from editor history through day detail back to editing preserves fo
   );
   await page.locator('[data-close="editorOverlay"]').click();
   await expect(page.locator("#dockAdd")).toBeFocused();
+});
+
+test("offline first view, manual holiday update and cached reload use the same calendar", async ({
+  page,
+}) => {
+  await page.waitForFunction(() => !holidayRequest);
+  await expect(
+    page.locator('#calendarGrid [data-date="2026-10-01"]'),
+  ).toHaveAttribute("aria-label", /国庆节/);
+  const snapshot = structuredClone(
+    require("../../ios/App/Holidays/chinese-days.json"),
+  );
+  snapshot.holidays["2026-10-12"] = "Test,测试假期,1";
+  let requests = 0;
+  await page.route(
+    "https://registry.npmmirror.com/**/chinese-days.json",
+    (route) => {
+      requests++;
+      return route.fulfill({ json: snapshot });
+    },
+  );
+  await load(page, {
+    "2026-10-12": {
+      entries: ["2026-10-12T09:00:00+08:00", "2026-10-12T19:00:00+08:00"],
+    },
+  });
+  await expect(page.locator("#statHours")).toHaveText("1.5");
+  await page.locator("#refreshHolidaysButton").dispatchEvent("click");
+  await expect(page.locator("#statHours")).toHaveText("10.0");
+  await page.reload();
+  await expect(
+    page.locator('#calendarGrid [data-date="2026-10-12"]'),
+  ).toHaveAttribute("aria-label", /测试假期/);
+  expect(requests).toBe(1);
 });

@@ -25,6 +25,12 @@ Copyright the Android Open Source Project, Google, JetBrains and other contribut
 - 来源：[Gradle](https://github.com/gradle/gradle)
 - Apache-2.0 许可全文同上。
 
+## chinese-days
+
+Copyright (c) 2024 Yawei sun. 使用 MIT License，全文见 [MIT](chinese-days-MIT.txt)。
+
+内置 [vsme/chinese-days](https://github.com/vsme/chinese-days) 的 2004–2027 年完整数据，与 iOS 使用相同的 `chinese-days.json`。
+
 ## holiday-cn
 
 Copyright (c) 2019 NateScarlet. 使用 MIT License，全文见 [MIT](holiday-cn-MIT.txt)。

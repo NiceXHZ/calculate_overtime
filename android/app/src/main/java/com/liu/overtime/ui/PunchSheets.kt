@@ -13,14 +13,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
@@ -36,29 +37,32 @@ internal fun AddPunchSheet(
     now: ZonedDateTime,
     onDismiss: () -> Unit,
     onSave: (LocalDate, LocalTime) -> Unit,
+    lockedDay: LocalDate? = null,
+    saveState: EntrySave = EntrySave.Idle,
 ) {
-    var dateText by rememberSaveable { mutableStateOf(now.toLocalDate().toString()) }
+    var dateText by rememberSaveable { mutableStateOf((lockedDay ?: now.toLocalDate()).toString()) }
     var timeText by rememberSaveable { mutableStateOf(now.toLocalTime().withSecond(0).withNano(0).toString()) }
-    var mode by rememberSaveable { mutableIntStateOf(1) }
+    var mode by rememberSaveable { mutableIntStateOf(-1) }
     val activeMode = rememberUpdatedState(mode)
     val moving = remember { mutableStateMapOf(0 to false, 1 to false) }
     val date = LocalDate.parse(dateText)
     val time = LocalTime.parse(timeText)
     val future = date.atTime(time).atZone(WorkZone).toInstant().isAfter(now.toInstant())
-    val feedback = rememberPickerFeedback(preferences.pickerSound, preferences.pickerHaptics)
-    val configuration = LocalConfiguration.current
-    val compact = configuration.screenHeightDp < 500 && configuration.screenWidthDp > 500
-    GlassSheet("补录打卡", backdrop, glass, onDismiss, footer = { close ->
-        Text(if (future) "请选择已经发生的时间" else "北京时间 · 精确到分钟",
-            fontSize = 13.sp, color = if (future) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.CenterHorizontally))
-        Button(onClick = { close.commit({ onSave(date, time) }, onDismiss) }, enabled = !future && moving.values.none { it },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(18.dp)) {
-            Text("保存打卡", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    val feedback = rememberPickerFeedback(preferences.pickerSound, preferences.haptics && preferences.pickerHaptics)
+    val size = LocalWindowInfo.current.containerSize
+    val compact = with(LocalDensity.current) { size.height.toDp() < 500.dp && size.width.toDp() > 500.dp }
+    val saving = saveState == EntrySave.Saving
+    val saved = saveState == EntrySave.Saved
+    GlassSheet("补录打卡", backdrop, glass, onDismiss, editor = true, saving = saving, saved = saved, onOutside = { if (moving.values.none { it }) mode = -1 }, toolbar = { _ ->
+        Button(onClick = { onSave(date, time) }, enabled = !saving && !saved && !future && moving.values.none { it },
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)) {
+            Text("保存", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
     }) {
+        if (saveState is EntrySave.Failed) Text(saveState.reason, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+        if (future) Text("请选择已经发生的时间", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
         val fields: @Composable () -> Unit = {
-            PunchFields(date, time, mode, compact) { mode = it }
+            PunchFields(date, time, mode, compact && mode != -1, lockedDay != null) { if (moving.values.none { it }) mode = if (mode == it) -1 else it }
         }
         val wheels: @Composable () -> Unit = {
             Crossfade(mode, animationSpec = tween(GlassMotion.ContentMillis, easing = GlassMotion.Easing), label = "punch-picker") { picker ->
@@ -69,14 +73,12 @@ internal fun AddPunchSheet(
                 }
             }
         }
-        if (compact) {
+        if (mode == -1) fields() else if (compact) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.weight(1f)) { fields() }
                 Box(Modifier.weight(1.7f)) { wheels() }
             }
         } else {
-            Text("选择实际打卡时间", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-            Spacer(Modifier.height(18.dp))
             fields()
             Spacer(Modifier.height(8.dp))
             wheels()
@@ -85,34 +87,29 @@ internal fun AddPunchSheet(
 }
 
 @Composable
-private fun PunchFields(date: LocalDate, time: LocalTime, mode: Int, vertical: Boolean, onSelect: (Int) -> Unit) {
-    val modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f)).padding(4.dp)
-    val fields = listOf("日期" to date.format(DateTimeFormatter.ofPattern("yyyy/MM/dd")),
-        "时间" to time.format(DateTimeFormatter.ofPattern("HH:mm")))
-    val field: @Composable (Int, String, String, Modifier) -> Unit = { index, label, value, itemModifier ->
-        Column(itemModifier.heightIn(min = if (vertical) 48.dp else 0.dp).clip(RoundedCornerShape(14.dp))
-            .background(if (mode == index) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent)
-            .semantics { contentDescription = label }
-            .selectable(selected = mode == index, role = Role.Tab) { onSelect(index) }
-            .padding(horizontal = 8.dp, vertical = if (vertical) 6.dp else 10.dp),
-            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            if (!vertical) {
-                Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(4.dp))
+private fun PunchFields(date: LocalDate, time: LocalTime, mode: Int, compact: Boolean, locked: Boolean, onSelect: (Int) -> Unit) {
+    val fields = listOf("打卡日期" to date.format(DateTimeFormatter.ofPattern("yyyy年M月d日")), "打卡时间" to time.attendanceTime())
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .2f
+    Column(Modifier.fillMaxWidth().background(if (dark) Color(0xFF23352C) else Color(0xFFEBF2ED), RoundedCornerShape(20.dp))
+        .padding(horizontal = if (compact) 4.dp else 12.dp, vertical = 8.dp)) {
+        fields.forEachIndexed { index, (label, value) ->
+            val enabled = index != 0 || !locked
+            Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 62.dp)
+                .semantics { contentDescription = label }
+                .selectable(selected = mode == index, enabled = enabled, role = Role.Tab) { onSelect(index) },
+                verticalAlignment = Alignment.CenterVertically) {
+                if (!compact) Text(label, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                BasicText(value, modifier = Modifier.weight(1.65f, fill = true).wrapContentWidth(Alignment.End)
+                    .testTag(if (index == 0) "punch-date-value" else "punch-time-value")
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .065f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    style = LocalTextStyle.current.copy(fontSize = 17.sp,
+                        color = if (mode == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface),
+                    maxLines = 1, softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 17.sp, stepSize = .5.sp))
             }
-            BasicText(value, modifier = Modifier.fillMaxWidth().testTag(if (index == 0) "punch-date-value" else "punch-time-value"),
-                style = LocalTextStyle.current.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    color = if (mode == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface),
-                maxLines = 1, softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 17.sp, stepSize = .5.sp))
+            if (index == 0) HorizontalDivider()
         }
-    }
-    if (vertical) Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        fields.forEachIndexed { index, (label, value) -> field(index, label, value, Modifier.fillMaxWidth()) }
-    } else Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        fields.forEachIndexed { index, (label, value) -> field(index, label, value, Modifier.weight(if (index == 0) 1.6f else 1f)) }
     }
 }
 
@@ -128,8 +125,8 @@ internal fun CutoffSheet(
     var timeText by rememberSaveable { mutableStateOf(initial.toString()) }
     var moving by remember { mutableStateOf(false) }
     val time = LocalTime.parse(timeText)
-    val feedback = rememberPickerFeedback(preferences.pickerSound, preferences.pickerHaptics)
-    val compact = LocalConfiguration.current.screenHeightDp < 500
+    val feedback = rememberPickerFeedback(preferences.pickerSound, preferences.haptics && preferences.pickerHaptics)
+    val compact = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 500.dp }
     GlassSheet("工作日下班时间", backdrop, glass, onDismiss, footer = { close ->
         Button(onClick = { close.commit({ onSave(time) }, onDismiss) }, enabled = !moving, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             shape = RoundedCornerShape(18.dp)) { Text("完成", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }

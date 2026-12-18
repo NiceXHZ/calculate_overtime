@@ -7,7 +7,7 @@
 | 使用方式 | 入口 | 要求 |
 | --- | --- | --- |
 | iOS 正式版 | [下载 1.4.18 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.18) | iOS 27 及以上，使用 AltStore Classic 安装 |
-| Android 应用 | [下载 0.3.6 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.3.6) | Android 8.0 及以上 |
+| Android 应用 | [下载 0.4.0 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.0) | Android 8.0 及以上 |
 | 网页工具 | [在线使用](https://calculate-overtime.vercel.app/) | 现代浏览器，无需安装 |
 | 独立 iOS 快捷指令 | [安装打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc) | 写入 iCloud Drive 的 JSON，可手动导入各端 |
 
@@ -27,8 +27,8 @@
 
 ### Android
 
-1. 打开 [Android 发布页](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.3.6)。
-2. 展开该版本的 **Assets**，下载以 `.apk` 结尾的正式安装包，例如 `overtime-checkin-0.3.6-arm64-v8a.apk`。`Source code (zip)` 和 `Source code (tar.gz)` 是源码，不能直接安装到手机。
+1. 打开 [Android 发布页](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.0)。
+2. 展开该版本的 **Assets**，下载以 `.apk` 结尾的正式安装包，例如 `overtime-checkin-0.4.0-arm64-v8a.apk`。`Source code (zip)` 和 `Source code (tar.gz)` 是源码，不能直接安装到手机。
    常见手机选 `arm64-v8a`；模拟器按其 Android 系统架构选 `x86_64` / `x86`；不确定时选 `universal`。每个 APK 都可单独安装，详细对照见 [安装包平台](android/README.md#安装包平台)。
 3. 在手机打开 APK。若系统提示安装权限，按提示允许当前浏览器或文件管理器安装此应用，再完成安装。
 4. 打开「加班打卡」，即可直接记录，无需先创建文件或注册账号。
@@ -51,7 +51,7 @@ iPhone / iPad 可在 Safari 中打开在线网页，通过分享菜单选择「�
 - **应用图标快捷入口**：更新后打开应用一次，在支持的桌面长按「加班打卡」图标，即可直接记录打卡、补录或查看记录；也可按桌面支持情况拖出独立快捷图标。
 - **桌面快捷操作**：iOS 提供小、中、大三种主屏幕小组件和快捷指令打卡。Android 提供六种小组件、快捷磁贴和应用图标快捷入口。
 - **按月统计**：各端均支持跨月查看、自定义下班时间、月历热力图与 CSV 导出。iOS 还可生成月报图片，存到照片或通过系统分享。
-- **备份与互通**：各端都可导入导出 JSON。网页提供撤销和草稿恢复，iOS 和 Android 支持合并导入，Android 还可恢复最近副本。
+- **备份与互通**：各端都可导入导出 JSON。网页提供撤销和草稿恢复，iOS 和 Android 支持合并或替换导入，也可恢复最近有效副本。
 - **清晰的玻璃界面**：iOS 使用系统 Liquid Glass，网页提供可关闭的玻璃与折射效果，Android 提供玻璃弹层与日期、时间滚轮。
 
 ## 开始使用
@@ -67,7 +67,7 @@ iPhone / iPad 可在 Safari 中打开在线网页，通过分享菜单选择「�
 
 1. 在「今天」轻点「记录打卡」，当天时间线会自动更新。
 2. 漏记时，在「今天」或「记录」中选择补卡，滚轮选好实际日期与时间后保存。
-3. 在「统计」查看月度结果；需要时，在设置修改工作日下班时间，默认 **17:30**。
+3. 在「统计」查看加班月报，右上角可以分享月报图片或导出 CSV。工作日下班时间默认为 **17:30**，可在设置中修改。
 4. 长按桌面添加「加班打卡」小组件，选择适合的尺寸；也可在系统快捷设置中添加打卡磁贴。
 5. 在「设置」定期导出完整 JSON，保存到应用之外的位置。
 

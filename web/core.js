@@ -155,50 +155,6 @@ function parseHolidayCn(data, year) {
   return days;
 }
 
-function parseShuyzCalendar(data, year) {
-  var holidays = data && data.Years && data.Years[String(year)];
-  if (!Array.isArray(holidays) || holidays.length === 0)
-    throw new Error("china-holiday-calender 数据格式无效");
-  var days = {};
-  holidays.forEach(function (holiday) {
-    var current = parseDateKey(holiday.StartDate);
-    var end = parseDateKey(holiday.EndDate);
-    if (current > end) throw new Error("china-holiday-calender 日期范围无效");
-    while (current <= end) {
-      addHolidayDay(days, localDateKey(current), true, holiday.Name);
-      current.setDate(current.getDate() + 1);
-    }
-  });
-  // Apply compensation days last so they always override an overlapping holiday range.
-  holidays.forEach(function (holiday) {
-    (holiday.CompDays || []).forEach(function (dateStr) {
-      addHolidayDay(days, dateStr, false, "调休上班");
-    });
-  });
-  return days;
-}
-
-function parseTimorCalendar(data) {
-  if (
-    !data ||
-    data.code !== 0 ||
-    !data.holiday ||
-    typeof data.holiday !== "object"
-  ) {
-    throw new Error("Timor 节假日数据格式无效");
-  }
-  var keys = Object.keys(data.holiday);
-  if (keys.length === 0) throw new Error("Timor 节假日数据为空");
-  var days = {};
-  keys.forEach(function (key) {
-    var day = data.holiday[key];
-    if (!day || typeof day.holiday !== "boolean")
-      throw new Error("Timor 日期数据无效");
-    addHolidayDay(days, day.date, day.holiday, day.name);
-  });
-  return days;
-}
-
 function monthKey(date) {
   return localDateKey(date).slice(0, 7);
 }
@@ -404,8 +360,6 @@ if (typeof module !== "undefined" && module.exports)
     normalizeData,
     escapeHtml,
     parseHolidayCn,
-    parseShuyzCalendar,
-    parseTimorCalendar,
     monthKey,
     parseMonth,
     shiftMonth,

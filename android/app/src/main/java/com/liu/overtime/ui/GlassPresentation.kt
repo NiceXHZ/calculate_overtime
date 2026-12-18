@@ -78,6 +78,11 @@ internal fun GlassSheet(
     backdrop: Backdrop,
     glass: Boolean,
     onDismiss: () -> Unit,
+    toolbar: (@Composable (SheetClose) -> Unit)? = null,
+    editor: Boolean = false,
+    saving: Boolean = false,
+    saved: Boolean = false,
+    onOutside: () -> Unit = {},
     footer: @Composable ColumnScope.(SheetClose) -> Unit = {},
     listContent: (LazyListScope.(SheetClose) -> Unit)? = null,
     content: @Composable ColumnScope.(SheetClose) -> Unit,
@@ -104,8 +109,9 @@ internal fun GlassSheet(
             }
         }
     }
-    val dismiss: () -> Unit = { close { currentDismiss() } }
-    LaunchedEffect(Unit) { entry.animateTo(0f, tween(GlassMotion.PanelMillis, easing = GlassMotion.Easing)) }
+    val dismiss: () -> Unit = { if (!saving) close { currentDismiss() } }
+    LaunchedEffect(saved) { if (saved) dismiss() }
+    LaunchedEffect(Unit) { if (!saved) entry.animateTo(0f, tween(GlassMotion.PanelMillis, easing = GlassMotion.Easing)) }
     BackHandler(onBack = dismiss)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val bottomInset = WindowInsets.safeDrawing.union(WindowInsets.ime).getBottom(density)
@@ -115,8 +121,9 @@ internal fun GlassSheet(
                 alpha = ((1f - entry.value) * (1f - drag / travel)).coerceIn(0f, 1f)
             }
             .background(Color.Black.copy(alpha = if (dark) .45f else .22f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = dismiss)
-            .semantics { contentDescription = "关闭弹层遮罩" })
+            .then(if (editor) Modifier.pointerInput(onOutside) { detectTapGestures { onOutside() } }
+                else Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = dismiss)
+                    .semantics { contentDescription = "关闭弹层遮罩" }))
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(10.dp)) {
             val compact = maxHeight < 400.dp
             val material = if (glass && Build.VERSION.SDK_INT >= 31) {
@@ -124,7 +131,7 @@ internal fun GlassSheet(
                     blur(24.dp.toPx())
                     lens(20.dp.toPx(), 28.dp.toPx())
                 }, onDrawSurface = {
-                    drawRect(colors.surface.copy(alpha = if (dark) .92f else .78f))
+                    drawRect(colors.surface.copy(alpha = if (dark) .78f else .7f))
                 })
             } else Modifier.background(Brush.linearGradient(listOf(colors.surface, colors.surfaceContainerLow)), shape)
             Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth()
@@ -141,7 +148,7 @@ internal fun GlassSheet(
                 .testTag("glass-sheet")
                 .semantics { paneTitle = title; isTraversalGroup = true; dialog(); dismiss { dismiss(); true } }) {
                 Column(Modifier.fillMaxWidth().testTag("sheet-drag-handle").draggable(
-                    enabled = !closing,
+                    enabled = !closing && !editor,
                     orientation = Orientation.Vertical,
                     state = rememberDraggableState { drag = (drag + it).coerceAtLeast(0f) },
                     onDragStarted = { reboundJob?.cancel() },
@@ -156,12 +163,16 @@ internal fun GlassSheet(
                         }
                     },
                 )) {
-                    Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp, bottom = 4.dp)
+                    if (!editor) Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp, bottom = 4.dp)
                         .size(34.dp, 5.dp).background(colors.onSurfaceVariant.copy(alpha = .28f), CircleShape))
-                    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
+                    Row(Modifier.fillMaxWidth().padding(start = if (toolbar != null) 10.dp else 24.dp, end = 10.dp, top = 6.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, color = colors.onSurface, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp, modifier = Modifier.weight(1f))
-                        IconButton(onClick = dismiss, enabled = !closing, modifier = Modifier.size(44.dp)
+                        if (toolbar != null) TextButton(onClick = dismiss, enabled = !closing && !saving, modifier = Modifier.semantics { contentDescription = "关闭$title" }) {
+                            Text(if (editor) "取消" else "关闭", fontSize = 16.sp)
+                        }
+                        Text(title, textAlign = if (toolbar != null) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
+                            color = colors.onSurface, fontSize = if (toolbar != null) 17.sp else 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp, modifier = Modifier.weight(1f))
+                        if (toolbar != null) toolbar(close) else IconButton(onClick = dismiss, enabled = !closing, modifier = Modifier.size(44.dp)
                             .background(colors.onSurface.copy(alpha = .06f), CircleShape)) {
                             Icon(Icons.Outlined.Close, "关闭$title", tint = colors.onSurface, modifier = Modifier.size(20.dp))
                         }
@@ -170,7 +181,7 @@ internal fun GlassSheet(
                 if (listContent != null) LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().testTag("sheet-record-list"),
                     contentPadding = PaddingValues(horizontal = 24.dp), content = { listContent(close) })
                 else Column(Modifier.weight(1f, fill = false).fillMaxWidth()
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) { content(close) }
+                    .verticalScroll(rememberScrollState()).padding(horizontal = if (toolbar != null) 18.dp else 24.dp)) { content(close) }
                 Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp,
                     top = if (compact) 8.dp else 12.dp, bottom = if (compact) 12.dp else 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) { footer(close) }

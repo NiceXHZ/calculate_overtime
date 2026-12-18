@@ -64,15 +64,6 @@ function app(now = "2026-09-14T00:38:02+08:00", options = {}) {
     }
   }
   const year = new Date(currentNow).getFullYear();
-  if (options.seedCalendar !== false) {
-    const calendar = options.cachedCalendar || {
-      year,
-      fetchedAt: Clock.now(),
-      source: "test",
-      days: options.calendarDays || {},
-    };
-    storage.set("overtime-holidays-v1-" + year, JSON.stringify(calendar));
-  }
   const context = vm.createContext({
     Date: Clock,
     TextEncoder,
@@ -113,6 +104,13 @@ function app(now = "2026-09-14T00:38:02+08:00", options = {}) {
     URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
   });
   vm.runInContext(script, context);
+  if (options.seedCalendar !== false) {
+    vm.runInContext("holidayMemoryCache", context)[year] = {
+      year,
+      source: "test",
+      days: options.calendarDays || {},
+    };
+  }
   return {
     context,
     get,

@@ -32,6 +32,31 @@ import java.time.ZonedDateTime
 class PickerLayoutTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun failedSaveKeepsLockedDateAndAllowsRetry() {
+        val now = ZonedDateTime.of(2026, 12, 31, 19, 59, 0, 0, WorkZone)
+        val day = now.toLocalDate().minusDays(2)
+        var result by mutableStateOf<EntrySave>(EntrySave.Idle)
+        var dismissed = false
+        val submitted = mutableListOf<java.time.LocalDate>()
+        compose.setContent {
+            MaterialTheme {
+                AddPunchSheet(rememberLayerBackdrop(), false, Preferences(), now, lockedDay = day,
+                    onDismiss = { dismissed = true }, saveState = result, onSave = { date, _ ->
+                        submitted.add(date)
+                        result = if (submitted.size == 1) EntrySave.Failed("写入失败") else EntrySave.Saved
+                    })
+            }
+        }
+        compose.onNodeWithContentDescription("打卡日期").assertIsNotEnabled()
+        compose.onNodeWithText("保存").performClick()
+        compose.onNodeWithText("写入失败").assertIsDisplayed()
+        assertFalse(dismissed)
+        compose.onNodeWithText("保存").performClick()
+        compose.waitForIdle()
+        assertTrue(dismissed)
+        assertEquals(listOf(day, day), submitted)
+    }
+
     @Test fun narrowDateSummaryAndWheelsStaySingleLineAtLargeFonts() = inspectDateLayouts("narrow")
 
     @Test @Config(qualifiers="w640dp-h360dp-240dpi")
@@ -53,7 +78,7 @@ class PickerLayoutTest {
                 }
             }
         }
-        compose.onNodeWithContentDescription("日期").performClick()
+        compose.onNodeWithContentDescription("打卡日期").performClick()
         for (font in listOf(1f,1.6f)) for (night in listOf(false,true)) {
             compose.runOnIdle { scale=font;dark=night }
             compose.waitForIdle()
@@ -64,7 +89,7 @@ class PickerLayoutTest {
                 assertEquals(1,results.single().lineCount)
                 assertFalse("$name font=$font ${results.single().layoutInput.text} overflow",results.single().hasVisualOverflow)
             }
-            compose.onNodeWithText("保存打卡").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText("保存").assertIsDisplayed().assertIsEnabled()
             compose.runOnIdle {
                 val root = requireNotNull(view)
                 val bitmap = Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
