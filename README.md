@@ -2,17 +2,18 @@
 
 记录上下班时间，按月统计加班时长。无需注册，打卡记录不会上传到项目服务器。
 
-## 选一条适合你的使用路线
+## 选一种打卡方式
 
-三种方式任选一种即可。第一次使用，先看对应的安装指南。
-
-| 你的需求 | 使用方式 | 从这里开始 |
+| 方式 | 要求 | 指南 |
 | --- | --- | --- |
-| 在 iPhone 上直接打卡、用主屏幕小组件、看月报 | **iOS App** · iOS 27 及以上，首次用 AltStore 安装需要电脑 | [iOS 安装与使用](ios/README.md) · [下载 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.18) |
-| 在安卓手机上打卡、用桌面小组件或下拉磁贴、看月报 | **Android App** · Android 8.0 及以上，在手机上安装 APK | [Android 安装与使用](android/README.md) · [下载 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.2) |
-| 用 iPhone 打卡，在手机或电脑浏览器上看月报 | **iOS 快捷指令 + 网页** · 需要 iCloud 云盘，无需安装本项目的 App | [设置与使用](docs/WEB.md) · [添加快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc) · [打开网页](https://calculate-overtime.vercel.app/) |
+| iOS App | iOS 27+ | [安装](ios/README.md) |
+| Android App | 安卓 8.0+ | [安装](android/README.md) |
+| 快捷指令+网页 | iPhone | [教程](docs/WEB.md) |
 
 ### 使用 iOS 或 Android App
+
+- **iOS**　[下载 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.18)。首次使用 AltStore Classic 安装需要一台 Mac 或 Windows 电脑。
+- **Android**　[下载 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.2)。可在手机上直接安装，不确定选哪个安装包时下载通用版 `universal`。
 
 安装后，在「设置 → 计算」确认工作日下班时间。上下班时各在「今天」点一次「记录打卡」，当天的记录就会自动计入月报。
 
@@ -21,9 +22,9 @@
 
 ### 使用 iOS 快捷指令和网页
 
-在 iPhone 上添加打卡快捷指令，上下班各运行一次。首次运行后会生成 `iCloud 云盘 → Shortcuts → overtime_log.json`，以后的打卡都写入这份文件。
+先开启 iCloud 云盘，再在 iPhone 上[添加打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc)，上下班各运行一次。首次运行后会生成 `iCloud 云盘 → Shortcuts → overtime_log.json`，以后的打卡都写入这份文件。
 
-看月报时，在网页点「导入 JSON」选择这个文件。**网页不会自动读取新打卡**，下次查看时需要重新导入最新文件。详见[首次打卡、电脑查看和网页补录](docs/WEB.md)。
+看月报时，用手机或电脑[打开网页](https://calculate-overtime.vercel.app/)，点「导入 JSON」选择这个文件。**网页不会自动读取新打卡**，下次查看时需要重新导入最新文件。详见[首次打卡、电脑查看和网页补录](docs/WEB.md)。
 
 ## 加班怎么算
 
