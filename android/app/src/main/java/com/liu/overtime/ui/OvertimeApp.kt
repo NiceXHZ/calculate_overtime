@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -65,6 +66,16 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun ToolbarAction(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(48.dp), enabled = enabled) {
+        Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = .68f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, description, Modifier.size(20.dp))
+        }
+    }
+}
 
 @Composable
 internal fun OvertimeApp(vm: MainViewModel = viewModel(), todayRequest: Int = 0, shortcutRequest: ShortcutRequest? = null) {
@@ -183,10 +194,8 @@ internal fun OvertimeApp(vm: MainViewModel = viewModel(), todayRequest: Int = 0,
                             val width = Modifier.widthIn(max = if (wide) 912.dp else 662.dp).fillMaxWidth()
                             if (page != 3) Box(width.heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                                 Text(listOf("今天", "记录", "统计")[page], fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                Box(Modifier.align(Alignment.CenterEnd).background(colors.surface.copy(alpha = .68f), CircleShape)) {
-                                    if (page == 1) IconButton({ adding = true }, enabled = ready && !busy) {
-                                        Icon(Icons.Outlined.Add, "补录")
-                                    }
+                                Box(Modifier.align(Alignment.CenterEnd)) {
+                                    if (page == 1) ToolbarAction(Icons.Outlined.Add, "补录", ready && !busy) { adding = true }
                                     if (page == 2) ReportActions(month, summaries, date, month.year in calendar.years, canExport) {
                                         exportMonth = month.toString()
                                         csv.launch("overtime-$month.csv")

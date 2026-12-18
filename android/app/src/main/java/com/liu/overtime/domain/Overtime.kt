@@ -100,7 +100,13 @@ object Overtime {
     fun hours(seconds: Long): String = "%.1f".format(java.util.Locale.ROOT, seconds / 3600.0)
 
     fun csv(days: List<DaySummary>): String = "\uFEFF日期,类型,打卡次数,首次打卡,末次打卡,加班秒数,加班小时\r\n" + days.sortedBy { it.record.date }.joinToString("\r\n") {
-        fun cell(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
+        fun cell(s: String): String {
+            val first = s.firstOrNull { !it.isWhitespace() && it != '\uFEFF' }
+            val formula = first != null && first in "=+-@"
+            val control = s.firstOrNull()?.let { it in "\t\r\n" } == true
+            val text = if (formula || control) "'$s" else s
+            return "\"" + text.replace("\"", "\"\"") + "\""
+        }
         listOf(it.record.date.toString(), it.label, it.record.punches.size.toString(),
             it.record.punches.minOrNull()?.atZone(WorkZone)?.toLocalTime()?.toString().orEmpty(),
             it.record.punches.maxOrNull()?.atZone(WorkZone)?.toLocalTime()?.toString().orEmpty(),

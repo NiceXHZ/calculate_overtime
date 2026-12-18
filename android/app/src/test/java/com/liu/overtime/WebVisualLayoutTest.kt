@@ -83,6 +83,11 @@ class WebVisualLayoutTest {
                     compose.onNodeWithContentDescription("补录").assertIsDisplayed()
                     compose.onNodeWithText("搜索所有月份的日期或星期").assertExists()
                 }
+                if (tab == "设置") assertSingleLine(compose.onNodeWithText("工作日下班时间", useUnmergedTree = true))
+                if (tab == "记录" || tab == "统计") {
+                    compose.onNodeWithContentDescription(if (tab == "记录") "补录" else "分享与导出")
+                        .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+                }
                 capture("web-$size-${(scale * 100).toInt()}-${if (dark) "dark" else "light"}-$tab")
             }
             compose.onNodeWithTag("main-page").performScrollToNode(hasText("2×2"))
@@ -90,6 +95,15 @@ class WebVisualLayoutTest {
                 compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
                 assertSingleLine(compose.onNodeWithText(label))
             }
+            val top = compose.onNodeWithText("2×1").getUnclippedBoundsInRoot()
+            val bottom = compose.onNodeWithText("4×1").getUnclippedBoundsInRoot()
+            assertTrue("Widget buttons need vertical space", bottom.top - top.bottom >= 8.dp)
+            val nav = compose.onNodeWithContentDescription("今天").fetchSemanticsNode().boundsInRoot.top
+            val last = compose.onNodeWithText("4×3").fetchSemanticsNode().boundsInRoot.bottom
+            if (last > nav) compose.onNodeWithTag("main-page")
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, last - nav + 60f) }
+            assertTrue(compose.onNodeWithText("4×3").fetchSemanticsNode().boundsInRoot.bottom <= nav)
+            capture("widget-buttons-$size-${(scale * 100).toInt()}-${if (dark) "dark" else "light"}")
         }
         compose.onNodeWithContentDescription("统计").performClick()
         compose.onNodeWithTag("main-page").performScrollToNode(hasContentDescription("2026-10-09", substring = true))

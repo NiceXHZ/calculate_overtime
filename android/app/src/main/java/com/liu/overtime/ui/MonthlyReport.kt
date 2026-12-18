@@ -104,7 +104,7 @@ internal fun ReportActions(
     var menu by remember(month) { mutableStateOf(false) }
     var preview by remember { mutableStateOf<ReportMonth?>(null) }
     Box {
-        IconButton({ menu = true }, enabled = canExport) { Icon(Icons.Outlined.IosShare, "分享与导出") }
+        ToolbarAction(Icons.Outlined.IosShare, "分享与导出", canExport) { menu = true }
         DropdownMenu(menu && canExport, { menu = false }) {
             DropdownMenuItem({ Text("分享月报图片") }, { menu = false; preview = report },
                 leadingIcon = { Icon(Icons.Outlined.Image, null) })

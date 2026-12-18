@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -53,9 +54,31 @@ private fun Setting(title: String, icon: ImageVector? = null, value: String? = n
         .padding(vertical = if (checked == null) 10.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon != null) Icon(icon, null, modifier = Modifier.size(21.dp), tint = colors.primary)
-        Text(title, Modifier.weight(1f), fontSize = 17.sp, lineHeight = 22.sp, color = color)
-        if (value != null) Text(value, Modifier.widthIn(max = 156.dp), fontSize = 15.sp, lineHeight = 21.sp,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End, color = colors.onSurfaceVariant)
+        Layout(modifier = Modifier.weight(1f), content = {
+            Text(title, fontSize = 17.sp, lineHeight = 22.sp, color = color)
+            if (value != null) Text(value, fontSize = 15.sp, lineHeight = 21.sp, color = colors.onSurfaceVariant)
+        }) { children, constraints ->
+            val loose = constraints.copy(minWidth = 0)
+            val detail = children.getOrNull(1)?.measure(loose)
+            val width = constraints.maxWidth
+            val available = width - (detail?.width ?: 0) - 8.dp.roundToPx()
+            val stacked = detail != null && children.first().maxIntrinsicWidth(loose.maxHeight) > available
+            val labelWidth = if (stacked || detail == null) width else available
+            val label = children.first().measure(loose.copy(minWidth = labelWidth, maxWidth = labelWidth))
+            if (stacked) {
+                val offset = label.height + 3.dp.roundToPx()
+                layout(width, offset + detail.height) {
+                    label.placeRelative(0, 0)
+                    detail.placeRelative(0, offset)
+                }
+            } else {
+                val height = maxOf(label.height, detail?.height ?: 0)
+                layout(width, height) {
+                    label.placeRelative(0, (height - label.height) / 2)
+                    detail?.placeRelative(width - detail.width, (height - detail.height) / 2)
+                }
+            }
+        }
         if (checked != null) Switch(checked, { action?.invoke() }, Modifier.semantics { contentDescription = title }, enabled = enabled)
         else if (action != null && value != null) Icon(Icons.Outlined.UnfoldMore, null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
     }
@@ -137,14 +160,13 @@ internal fun LazyListScope.settingsPage(
         val widgets = listOf("2×1" to QuickAttendanceWidget::class.java, "2×2" to SmallAttendanceWidget::class.java,
             "3×2" to TodayAttendanceWidget::class.java, "4×1" to StripAttendanceWidget::class.java,
             "4×2" to MediumAttendanceWidget::class.java, "4×3" to LargeAttendanceWidget::class.java)
-        widgets.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (label, type) ->
-                    TextButton({ vm.widgetPin.request(type, label) }, Modifier.weight(1f).heightIn(min = 48.dp),
-                        shape = CircleShape, enabled = pinState.outcome != PinOutcome.PENDING, contentPadding = PaddingValues(4.dp),
-                        colors = ButtonDefaults.textButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                        Text(label, Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 14.sp, maxLines = 1)
-                    }
+        FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), maxItemsInEachRow = 3,
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            widgets.forEach { (label, type) ->
+                TextButton({ vm.widgetPin.request(type, label) }, Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = CircleShape, enabled = pinState.outcome != PinOutcome.PENDING, contentPadding = PaddingValues(4.dp),
+                    colors = ButtonDefaults.textButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                    Text(label, Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 14.sp, maxLines = 1)
                 }
             }
         }

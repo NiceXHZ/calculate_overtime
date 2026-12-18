@@ -62,6 +62,14 @@ class OvertimeTest {
             assertTrue("Should reject $it", runCatching { RecordCodec.decode(it) }.isFailure)
         }
     }
+    @Test fun csvTreatsFormulaLikeCalendarLabelsAsText() {
+        val record = record("2026-09-10", "18:00")
+        for (label in listOf("=1+1", " +1", "-2", "@name", "\t名称", "\r名称", "\n名称", "\uFEFF=1")) {
+            val day = Overtime.summarize(record, mapOf(record.date to Holiday(false, label)))
+            assertTrue(Overtime.csv(listOf(day)).contains("\"'$label\""))
+        }
+    }
+
     @Test fun csvEscapesLabelsAndIncludesBom() {
         val day = Overtime.summarize(record("2026-09-10", "18:00"), mapOf(LocalDate.parse("2026-09-10") to Holiday(false, "含\"引号,名称")))
         val csv = Overtime.csv(listOf(day))

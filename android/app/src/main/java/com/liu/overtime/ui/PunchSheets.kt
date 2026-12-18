@@ -98,7 +98,9 @@ private fun PunchFields(date: LocalDate, time: LocalTime, mode: Int, compact: Bo
                 .semantics { contentDescription = label }
                 .selectable(selected = mode == index, enabled = enabled, role = Role.Tab) { onSelect(index) },
                 verticalAlignment = Alignment.CenterVertically) {
-                if (!compact) Text(label, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                if (!compact) BasicText(label, modifier = Modifier.weight(1f).padding(end = 4.dp),
+                    style = LocalTextStyle.current.copy(fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 17.sp, stepSize = .5.sp), maxLines = 1)
                 BasicText(value, modifier = Modifier.weight(1.65f, fill = true).wrapContentWidth(Alignment.End)
                     .testTag(if (index == 0) "punch-date-value" else "punch-time-value")
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .065f), RoundedCornerShape(10.dp))

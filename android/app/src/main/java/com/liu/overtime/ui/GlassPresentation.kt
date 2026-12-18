@@ -145,6 +145,7 @@ internal fun GlassSheet(
                     else listOf(Color.White, colors.outlineVariant.copy(alpha = .55f))), shape)
                 // Consume taps within the panel instead of passing through to the dimmed page.
                 .pointerInput(Unit) { detectTapGestures {} }
+                .transitionContent(!closing)
                 .testTag("glass-sheet")
                 .semantics { paneTitle = title; isTraversalGroup = true; dialog(); dismiss { dismiss(); true } }) {
                 Column(Modifier.fillMaxWidth().testTag("sheet-drag-handle").draggable(
