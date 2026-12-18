@@ -1,18 +1,18 @@
 # 加班统计工具
 
-在手机上打卡，按月查看加班时长。已有打卡文件也可以直接用网页统计，无需注册。
+用手机 App 打卡、看月报，或用 iPhone 快捷指令打卡、在网页上统计。无需注册。
 
-| 平台 | 下载或打开 | 使用说明 |
+| 使用方式 | 入口 | 使用说明 |
 | --- | --- | --- |
-| iOS 27 及以上 | [下载 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.18) | [AltStore 安装、小组件与快捷指令](ios/README.md) |
-| Android 8.0 及以上 | [下载 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.2) | [选择安装包、升级与快捷打卡](android/README.md) |
-| 网页 | [在线使用](https://calculate-overtime.vercel.app/) | [导入、编辑与恢复草稿](docs/WEB.md) |
+| 网页 | [打开网页](https://calculate-overtime.vercel.app/) · [添加打卡快捷指令](https://www.icloud.com/shortcuts/1d4ad7c1eae14dbb964682359b14b8fc) | [导入记录、补录与保存](docs/WEB.md) |
+| iOS 27 及以上 | [下载 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.18) | [安装、小组件与 App 内置动作](ios/README.md) |
+| Android 8.0 及以上 | [下载 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.2) | [安装、升级与快捷打卡](android/README.md) |
 
-## 第一次使用
+## 开始使用
 
-- **手机 App**　打开「今天」，点「记录打卡」。漏打时点「补录」。在「记录」里按日期或星期搜索，点开某天可以补录或删除单笔打卡。
-- **网页**　点「体验示例」试用，或选择「新建记录」「导入 JSON」。也可以直接拖入[示例文件](overtime_log.example.json)。
-- **月报**　选择月份查看加班时长、热力图和每周趋势。三端均可导出当月 CSV。手机 App 还可在「统计」右上角保存或分享月报图片。
+- **快捷指令 + 网页**　上下班时各运行一次快捷指令。查看月报时，在网页点「导入 JSON」，选择 `iCloud Drive/Shortcuts/overtime_log.json`。有新打卡后需重新导入。
+- **只用网页**　点「体验示例」试用，或点「新建记录」手动补录。已有 JSON 文件可直接拖入网页。
+- **手机 App**　在「今天」点「记录打卡」，漏打时点「补录」。在「记录」查看明细，在「统计」查看或分享月报。
 
 ## 加班怎么算
 
