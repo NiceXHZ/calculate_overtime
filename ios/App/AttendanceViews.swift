@@ -10,7 +10,6 @@ struct TodayView: View {
     let clockIn: () -> Void
     let add: () -> Void
     let details: () -> Void
-    let loadYear: (String) async -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var textSize
@@ -45,7 +44,6 @@ struct TodayView: View {
         .background { AttendanceBackdrop() }
         .navigationTitle("今天")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: day) { await loadYear(String(day.prefix(4))) }
         .task(id: input) {
             guard timeline?.rows(for: input) == nil else { return }
             let prepared = await PreparedDayRows.prepare(input)
@@ -664,8 +662,8 @@ struct DayDetail: View {
         .attendanceFeedback(.selection, trigger: cancelledEdits)
         .attendanceFeedback(trigger: editing) { _, isOpening in isOpening ? .selection : nil }
         .presentationDetents([textSize.isAccessibilitySize ? .large : .fraction(0.618)])
-        .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(working)
+        .presentationDragIndicator(editing ? .hidden : .visible)
+        .interactiveDismissDisabled(working || editing)
     }
 
     private var overview: some View {
@@ -854,8 +852,8 @@ struct EntryEditorSheet: View {
                         onHeightChange: { fieldsHeight = $0 })
         }
         .presentationDetents([textSize.isAccessibilitySize || heightClass == .compact ? .large : .height(fieldsHeight + 56)])
-        .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(working)
+        .presentationDragIndicator(.hidden)
+        .interactiveDismissDisabled(true)
     }
 }
 

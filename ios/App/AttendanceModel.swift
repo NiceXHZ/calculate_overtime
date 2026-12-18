@@ -30,7 +30,12 @@ final class AttendanceModel {
     var log: AttendanceLog { snapshot.log }
     var history: AttendanceHistory { snapshot.history }
 
-    private(set) var holidays: [String: Bool] = [:]
+    private(set) var holidaySnapshot: HolidayData.Snapshot?
+    enum HolidayCheck { case automatic, manual }
+    private(set) var holidayCheck: HolidayCheck?
+    var checkingHolidays: Bool { holidayCheck != nil }
+    private(set) var holidayMessage: String?
+    var holidays: [String: Bool] { holidaySnapshot?.days ?? [:] }
     private(set) var loaded = false
     private(set) var working = false
     private(set) var feedbackID = 0
@@ -43,7 +48,6 @@ final class AttendanceModel {
     var notice: String?
     var error: String?
 
-    private(set) var settledYears: Set<Int> = []
     private(set) var route: StorageRoute = .local
     private(set) var migrationFailed = false
     private var reloadPending = false
@@ -79,8 +83,6 @@ final class AttendanceModel {
         SharedAttendance.refreshWidgets()
     }
 
-    private var holidaysLoading: Set<Int> = []
-    private var holidayRetryAfter: [Int: Date] = [:]
     private var loadGeneration = 0
 
     func reload() async {
@@ -247,27 +249,32 @@ final class AttendanceModel {
         return try result.get()
     }
 
-    func loadHolidays(for year: String) async {
-        guard let number = Int(year), (1...9998).contains(number),
-              holidayRetryAfter[number, default: .distantPast] <= .now,
-              holidaysLoading.insert(number).inserted else { return }
-        defer {
-            holidaysLoading.remove(number)
-            settledYears.insert(number)
-            holidayRetryAfter[number] = Date.now.addingTimeInterval(300)
-        }
-        settledYears.remove(number)
-        if let cached = await Task.detached(operation: { HolidayData.overrides(year: number) }).value {
-            replaceHolidayOverrides(cached, for: year)
-        }
-        if let updated = await Task.detached(operation: { await HolidayData.refresh(year: number) }).value {
-            replaceHolidayOverrides(updated, for: year)
-        }
-    }
+    func checkHolidays(manual: Bool = false) async {
+        guard !checkingHolidays else { return }
+        holidayCheck = manual ? .manual : .automatic
+        defer { holidayCheck = nil }
 
-    private func replaceHolidayOverrides(_ overrides: [String: Bool], for year: String) {
-        let updated = holidays.filter { !$0.key.hasPrefix(year + "-") }.merging(overrides) { _, new in new }
-        if updated != holidays { holidays = updated }
+        if holidaySnapshot == nil {
+            holidaySnapshot = await Task.detached { HolidayData.local() }.value
+        }
+        guard let current = holidaySnapshot else { return }
+        let defaults = UserDefaults.standard
+        let key = "holidayCalendarLastAttempt"
+        let attempted = defaults.object(forKey: key) as? Date
+        guard manual || HolidayCalendar.shouldCheck(now: .now, updated: current.updated, attempted: attempted) else { return }
+
+        holidayMessage = nil
+        defaults.set(Date.now, forKey: key)
+        do {
+            let updated = try await Task.detached { try await HolidayData.refresh(minimumYear: current.lastYear) }.value
+            holidaySnapshot = updated
+            if manual {
+                holidayMessage = updated.days == current.days ? "已检查，节假日安排没有变化。" : "已更新，统计已按新安排重新计算。"
+            }
+        } catch {
+            let reason = error is URLError ? "暂时无法获取有效的节假日数据" : "无法保存节假日缓存"
+            holidayMessage = reason + (current.days.isEmpty ? "，暂按星期计算。" : "，继续使用本地安排。")
+        }
     }
 
     @discardableResult
@@ -314,59 +321,6 @@ final class AttendanceModel {
         noticeID += 1
         feedbackID += 1
         AccessibilityNotification.Announcement(message).post()
-    }
-}
-
-private enum HolidayData {
-    static func overrides(year: Int) -> [String: Bool]? {
-        notice(year: year)?.overrides(following: notice(year: year + 1))
-    }
-
-    static func refresh(year: Int) async -> [String: Bool]? {
-        async let own = refreshedNotice(year: year)
-        async let following = refreshedNotice(year: year + 1)
-        let (current, next) = await (own, following)
-        return current?.overrides(following: next)
-    }
-
-    private static func notice(year: Int, at url: URL?) -> HolidayNotice? {
-        guard let url, let data = try? Data(contentsOf: url), data.count <= 262_144 else { return nil }
-        return HolidayNotice(data: data, year: year)
-    }
-
-    private static func notice(year: Int) -> HolidayNotice? {
-        notice(year: year, at: cacheURL(year))
-            ?? notice(year: year, at: Bundle.main.url(forResource: "holidays-\(year)", withExtension: "json"))
-    }
-
-    private static func refreshedNotice(year: Int) async -> HolidayNotice? {
-        guard let path = cacheURL(year) else { return notice(year: year) }
-        if let cached = notice(year: year, at: path),
-           let modified = try? path.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-           (0..<(7 * 86_400)).contains(Date.now.timeIntervalSince(modified)) {
-            return cached
-        }
-        let sources = [
-            "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/\(year).json",
-            "https://raw.githubusercontent.com/NateScarlet/holiday-cn/master/\(year).json"
-        ]
-        for source in sources {
-            guard let url = URL(string: source) else { continue }
-            let request = URLRequest(url: url, timeoutInterval: 6)
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 262_144,
-                  let valid = HolidayNotice(data: data, year: year) else { continue }
-            try? FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: path, options: .atomic)
-            return valid
-        }
-        return notice(year: year)
-    }
-
-    private static func cacheURL(_ year: Int) -> URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Holidays", isDirectory: true)
-            .appendingPathComponent("\(year).json")
     }
 }
 

@@ -6,9 +6,9 @@ struct StatisticsView: View {
     let cutoff: Int
     let todayKey: String
     let loaded: Bool
-    let settledYears: Set<Int>
+    let holidayCheck: AttendanceModel.HolidayCheck?
+    let calendarLoaded: Bool
     let select: (String) -> Void
-    let loadYear: (String) async -> Void
     let export: (String, [String]) -> Void
     let share: (MonthlyReport, ColorScheme) -> Void
 
@@ -19,7 +19,12 @@ struct StatisticsView: View {
     @State private var month = WorkTime.calendar.dateInterval(of: .month, for: .now)!.start
     @State private var updatedReport: ReportOutput?
 
-    private var year: String { String(WorkTime.day(month).prefix(4)) }
+    private var holidaysReady: Bool {
+        guard calendarLoaded, holidayCheck != .manual else { return false }
+        // An automatic refresh need not delay a report covered by the offline calendar.
+        return holidayCheck == nil || currentReport?.hasHolidayData == true
+    }
+
     private var currentReport: MonthlyReport? {
         guard let output = updatedReport, output.report.month == month else { return nil }
         return output.report
@@ -27,8 +32,7 @@ struct StatisticsView: View {
 
     var body: some View {
         let input = ReportInput(month: month, todayKey: todayKey, log: log, cutoff: cutoff, holidays: holidays)
-        let ready = settledYears.contains(Int(year) ?? 0)
-        let exportableReport = loaded && ready && updatedReport?.input == input ? currentReport : nil
+        let exportableReport = loaded && holidaysReady && updatedReport?.input == input ? currentReport : nil
         reportContent
         .navigationTitle("统计")
         .navigationBarTitleDisplayMode(.inline)
@@ -50,7 +54,6 @@ struct StatisticsView: View {
             .disabled(exportableReport == nil)
             .accessibilityIdentifier("report-actions")
         }
-        .task(id: year) { await loadYear(year) }
         .task(id: input) {
             guard updatedReport?.input != input else { return }
             let result = await Task.detached(priority: .userInitiated) {
@@ -71,7 +74,7 @@ struct StatisticsView: View {
             VStack(alignment: .leading, spacing: 15) {
                 AttendanceHeading(title: "加班", accent: "月报", detail: "按月查看打卡与加班分布", kicker: "MONTHLY REPORT")
                 monthChooser
-                if !settledYears.contains(Int(year) ?? 0) {
+                if !holidaysReady {
                     ProgressView("正在核对节假日，完成后可导出")
                         .font(.footnote)
                 }

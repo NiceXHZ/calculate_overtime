@@ -63,6 +63,13 @@ extension ReportSharingTests {
         attachment.name = "compact-punch-editor"
         attachment.lifetime = .keepAlways
         add(attachment)
+        let outside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.12))
+        for picker in [date, time] {
+            picker.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+            outside.tap()
+            XCTAssertTrue(cancel.isHittable)
+            XCTAssertTrue(save.isHittable)
+        }
         cancel.tap()
         XCTAssertFalse(cancel.exists)
     }
@@ -125,6 +132,8 @@ extension ReportSharingTests {
         let app = XCUIApplication()
         app.launchArguments += ["-UITestTab", "settings"]
         app.launch()
+        let update = app.buttons["update-holidays"]
+        XCTAssertTrue(update.waitForExistence(timeout: 5))
         let latest = app.buttons["restore-latest"]
         for _ in 0..<4 where !latest.isHittable { app.swipeUp() }
         XCTAssertTrue(latest.isHittable)

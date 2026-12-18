@@ -25,7 +25,6 @@ private struct AttendanceHome: View {
     @State private var noticeDismissals = 0
     @State private var completedExports = 0
     @State private var importing = false
-    @State private var choosingRecoveryFile = false
     @State private var recoveryFile: URL?
     @State private var confirmLatest = false
     @State private var confirmContainerSwitch = false
@@ -40,7 +39,10 @@ private struct AttendanceHome: View {
         .task(id: phase) {
             guard phase == .active else { return }
             await model.reload()
-            await model.loadHolidays(for: String(WorkTime.day(.now).prefix(4)))
+        }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            await model.checkHolidays()
         }
         .task(id: DayClockKey(phase: phase, revision: significantTimeRevision)) {
             guard phase == .active else { return }
@@ -100,8 +102,7 @@ private struct AttendanceHome: View {
                     TodayView(today: today, log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
                               clockIn: { Task { await model.clockIn() } },
                               add: { sheetRouter.present(.editor(.now)) },
-                              details: { sheetRouter.present(.day(day)) },
-                              loadYear: { await model.loadHolidays(for: $0) })
+                              details: { sheetRouter.present(.day(day)) })
                 }
             }
             Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
@@ -115,9 +116,9 @@ private struct AttendanceHome: View {
             }
             Tab("统计", systemImage: "chart.bar", value: TabPage.statistics) {
                 NavigationStack {
-                    StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff, todayKey: day, loaded: model.loaded, settledYears: model.settledYears,
+                    StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff, todayKey: day, loaded: model.loaded,
+                                   holidayCheck: model.holidayCheck, calendarLoaded: model.holidaySnapshot != nil,
                                    select: { sheetRouter.present(.day($0)) },
-                                   loadYear: { await model.loadHolidays(for: $0) },
                                    export: exportCSV,
                                    share: { sheetRouter.present(.report($0, $1)) })
                 }
@@ -151,18 +152,119 @@ private struct AttendanceHome: View {
                     Label("App 内触感反馈", systemImage: "waveform.path")
                 }
             }
+            holidaySection
             storageSection
-            Section {
-                Button("导入 JSON 备份", systemImage: "square.and.arrow.down") {
-                    importing = true
+            backupSection
+            aboutSection
+        }
+        .scrollContentBackground(.hidden)
+        .background { AttendanceBackdrop() }
+        .navigationTitle("设置")
+    }
+
+    private var holidaySection: some View {
+        Section {
+            if let snapshot = model.holidaySnapshot {
+                if let first = snapshot.days.keys.min(), let last = snapshot.days.keys.max() {
+                    LabeledContent("覆盖年份", value: "\(first.prefix(4)) – \(last.prefix(4))")
                 }
-                .disabled(!model.loaded || model.working)
-                .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-                    switch result {
-                    case .success(let url): Task { await model.importBackup(url) }
-                    case .failure(let error): model.reportFileError(error)
+                if let updated = snapshot.updated {
+                    LabeledContent("上次更新") {
+                        Text(updated, format: .dateTime.year().month().day().hour().minute())
+                    }
+                } else {
+                    LabeledContent("当前数据", value: snapshot.days.isEmpty ? "按星期计算" : "内置安排")
+                }
+            }
+            Button {
+                Task { await model.checkHolidays(manual: true) }
+            } label: {
+                HStack {
+                    Label(model.checkingHolidays ? "正在检查节假日" : "更新节假日", systemImage: "arrow.clockwise")
+                    Spacer()
+                    if model.checkingHolidays { ProgressView() }
+                }
+            }
+            .disabled(model.checkingHolidays)
+            .accessibilityIdentifier("update-holidays")
+            if let message = model.holidayMessage {
+                Text(message).font(.footnote).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("中国大陆节假日与调休")
+        } footer: {
+            Text("启动时优先使用本地安排，每 7 天自动检查一次。手动更新会立即检查所有年份，失败时保留原数据。")
+        }
+    }
+
+    private var aboutSection: some View {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = info?["CFBundleVersion"] as? String ?? "—"
+        return Section {
+            LabeledContent("加班统计工具", value: "\(version) (\(build))")
+            Link(destination: URL(string: "https://github.com/NiceXHZ")!) {
+                LabeledContent("作者", value: "NiceXHZ")
+            }
+            Link("项目主页与使用说明", destination: URL(string: "https://github.com/NiceXHZ/calculate_overtime")!)
+            Link("反馈问题", destination: URL(string: "https://github.com/NiceXHZ/calculate_overtime/issues")!)
+            NavigationLink("开源许可与数据来源") {
+                List {
+                    Link("项目许可证 · GPL-3.0", destination: URL(string: "https://github.com/NiceXHZ/calculate_overtime/blob/main/LICENSE")!)
+                    Section("节假日与调休") {
+                        Link("chinese-days · vsme", destination: URL(string: "https://github.com/vsme/chinese-days")!)
+                        Text("优先通过 npmmirror 更新，备用来源为 jsDelivr。")
+                        Link("holiday-cn · NateScarlet", destination: URL(string: "https://github.com/NateScarlet/holiday-cn")!)
+                        Text("提供 2025、2026 年备用离线安排。")
+                    }
+                    ForEach(["chinese-days", "holiday-cn"], id: \.self) { name in
+                        if let url = Bundle.main.url(forResource: name + "-MIT", withExtension: "txt"),
+                           let license = try? String(contentsOf: url, encoding: .utf8) {
+                            Section(name + " · MIT") {
+                                Text(verbatim: license).font(.footnote).textSelection(.enabled)
+                            }
+                        }
                     }
                 }
+                .navigationTitle("开源许可与数据来源")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        } header: {
+            Text("关于")
+        } footer: {
+            Text("打卡记录保存在本机。更新节假日只下载公开日历，不上传打卡记录。")
+        }
+    }
+
+    private var backupSection: some View {
+        Section {
+            if model.route != .disconnected {
+                Button("导入 JSON 备份", systemImage: "square.and.arrow.down") { importing = true }
+                    .accessibilityIdentifier("import-backup")
+                    .confirmationDialog("如何使用这份备份？", isPresented: Binding(
+                        get: { recoveryFile != nil },
+                        set: { if !$0 { recoveryFile = nil } }
+                    ), titleVisibility: .visible, presenting: recoveryFile) { url in
+                        if model.loaded {
+                            Button("合并到本机记录") { Task { await model.importBackup(url) } }
+                        }
+                        Button("用所选文件替换", role: .destructive) {
+                            Task { await model.restoreBackup(from: url) }
+                        }
+                        Button("取消", role: .cancel) {}
+                    } message: { url in
+                        if model.loaded {
+                            Text("「\(url.lastPathComponent)」\n合并会保留本机记录。替换后，文件中没有的打卡将不再显示。")
+                        } else {
+                            Text("本机记录尚未载入，无法合并。用「\(url.lastPathComponent)」替换前，建议先导出原件。")
+                        }
+                    }
+                    .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+                        switch result {
+                        case .success(let url): recoveryFile = url
+                        case .failure(let error): model.reportFileError(error)
+                        }
+                    }
                 Button("导出完整 JSON", systemImage: "square.and.arrow.up") {
                     Task {
                         if let data = await model.exportBackup() {
@@ -171,7 +273,7 @@ private struct AttendanceHome: View {
                     }
                 }
                 .disabled(!model.loaded || model.working)
-                if !model.loaded && model.route != .disconnected {
+                if !model.loaded {
                     Button(model.migrationFailed ? "导出共享存储原件" : "导出本地原件", systemImage: "doc") {
                         exportOriginal(.original)
                     }
@@ -183,60 +285,28 @@ private struct AttendanceHome: View {
                         .disabled(model.working)
                     }
                 }
-            } header: {
-                Text("备份")
-            } footer: {
-                Text("导入会合并记录。网页、安卓版和旧打卡快捷指令的 JSON 都可通过「文件」导入。")
-            }
-            if model.route != .disconnected {
-                Section {
-                    Button("从 JSON 文件恢复", systemImage: "doc.badge.clock") {
-                        choosingRecoveryFile = true
-                    }
-                    .accessibilityIdentifier("restore-from-file")
-                    .confirmationDialog("从 JSON 文件恢复？", isPresented: Binding(
-                        get: { recoveryFile != nil },
-                        set: { if !$0 { recoveryFile = nil } }
-                    ), titleVisibility: .visible, presenting: recoveryFile) { url in
-                        Button("用所选文件替换", role: .destructive) {
-                            Task { await model.restoreBackup(from: url) }
-                        }
-                        Button("取消", role: .cancel) {}
-                    } message: { url in
-                        Text("将用「\(url.lastPathComponent)」替换本机记录。文件中没有的打卡将不再显示，建议先导出原件。")
-                    }
-                    .fileImporter(isPresented: $choosingRecoveryFile, allowedContentTypes: [.json]) { result in
-                        switch result {
-                        case .success(let url): recoveryFile = url
-                        case .failure(let error): model.reportFileError(error)
-                        }
-                    }
-                    .attendanceFeedback(trigger: choosingRecoveryFile) { _, opening in opening ? .selection : nil }
-
-                    Button("恢复最近一次有效副本", systemImage: "clock.arrow.circlepath") {
-                        confirmLatest = true
-                    }
-                    .accessibilityIdentifier("restore-latest")
-                    .confirmationDialog("恢复最近一次有效副本？", isPresented: $confirmLatest,
-                                        titleVisibility: .visible) {
-                        Button("用最近有效副本替换", role: .destructive) {
-                            Task { await model.restoreBackup(from: nil) }
-                        }
-                        Button("取消", role: .cancel) {}
-                    } message: {
-                        Text("将用最近有效副本替换本机记录。副本之后的新打卡将不再显示，建议先导出原件。")
-                    }
-                } header: {
-                    Text("恢复记录")
-                } footer: {
-                    Text("修改前自动保留最多 5 份本机副本。恢复将替换记录，损坏原件会另存。请定期将完整 JSON 导出到其他位置。")
+                Button("恢复最近一次有效副本", systemImage: "clock.arrow.circlepath") {
+                    confirmLatest = true
                 }
-                .disabled(model.working)
+                .accessibilityIdentifier("restore-latest")
+                .confirmationDialog("恢复最近一次有效副本？", isPresented: $confirmLatest,
+                                    titleVisibility: .visible) {
+                    Button("用最近有效副本替换", role: .destructive) {
+                        Task { await model.restoreBackup(from: nil) }
+                    }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("将用最近有效副本替换本机记录。副本之后的新打卡将不再显示，建议先导出原件。")
+                }
+            } else {
+                Text("请先恢复共享存储连接或选择当前存储。")
             }
+        } header: {
+            Text("备份与恢复")
+        } footer: {
+            Text("导入时可选择合并或替换。修改前最多保留 5 份本机副本，卸载后可能丢失，请定期导出完整 JSON。")
         }
-        .scrollContentBackground(.hidden)
-        .background { AttendanceBackdrop() }
-        .navigationTitle("设置")
+        .disabled(model.working)
     }
 
     private var storageSection: some View {
@@ -378,7 +448,6 @@ private struct AttendanceSheetPresenter: View {
                       working: model.working,
                       add: { await model.add($0) },
                       remove: { date in Task { await model.remove(date) } })
-                .task(id: key) { await model.loadHolidays(for: String(key.prefix(4))) }
         case .editor(let date):
             EntryEditorSheet(date: date, working: model.working, save: { await model.add($0) },
                              close: router.closeEditor)
