@@ -1,6 +1,6 @@
 # 加班打卡 · Android
 
-[下载 0.4.1 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.1) · Android 8.0 及以上 · [返回项目首页](../README.md)
+[下载 0.4.2 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.2) · Android 8.0 及以上 · [返回项目首页](../README.md)
 
 ## 安装包平台
 

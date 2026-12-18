@@ -5,7 +5,7 @@
 | 平台 | 下载或打开 | 使用说明 |
 | --- | --- | --- |
 | iOS 27 及以上 | [下载 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.4.18) | [AltStore 安装、小组件与快捷指令](ios/README.md) |
-| Android 8.0 及以上 | [下载 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.1) | [选择安装包、升级与快捷打卡](android/README.md) |
+| Android 8.0 及以上 | [下载 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.2) | [选择安装包、升级与快捷打卡](android/README.md) |
 | 网页 | [在线使用](https://calculate-overtime.vercel.app/) | [导入、编辑与恢复草稿](docs/WEB.md) |
 
 ## 第一次使用

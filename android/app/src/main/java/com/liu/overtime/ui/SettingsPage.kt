@@ -6,6 +6,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,13 +42,15 @@ private fun Group(title: String, note: String? = null, rows: @Composable ColumnS
     }
 }
 
+private enum class SettingStyle { Plain, Menu, Time, Navigation }
+
 @Composable
 private fun Setting(title: String, icon: ImageVector? = null, value: String? = null, enabled: Boolean = true,
-                    checked: Boolean? = null, action: (() -> Unit)? = null) {
+                    checked: Boolean? = null, style: SettingStyle = SettingStyle.Plain, action: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val color = when {
         !enabled -> colors.onSurfaceVariant
-        action != null && checked == null && value == null -> colors.primary
+        action != null && checked == null && style == SettingStyle.Plain -> colors.primary
         else -> colors.onSurface
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -56,7 +60,13 @@ private fun Setting(title: String, icon: ImageVector? = null, value: String? = n
         if (icon != null) Icon(icon, null, modifier = Modifier.size(21.dp), tint = colors.primary)
         Layout(modifier = Modifier.weight(1f), content = {
             Text(title, fontSize = 17.sp, lineHeight = 22.sp, color = color)
-            if (value != null) Text(value, fontSize = 15.sp, lineHeight = 21.sp, color = colors.onSurfaceVariant)
+            if (value != null) {
+                val time = style == SettingStyle.Time
+                val background = if (time) Modifier.background(colors.onSurface.copy(alpha = .065f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp) else Modifier
+                Text(value, background, fontSize = 15.sp, lineHeight = 21.sp,
+                    color = if (time) colors.onSurface else colors.onSurfaceVariant)
+            }
         }) { children, constraints ->
             val loose = constraints.copy(minWidth = 0)
             val detail = children.getOrNull(1)?.measure(loose)
@@ -80,7 +90,11 @@ private fun Setting(title: String, icon: ImageVector? = null, value: String? = n
             }
         }
         if (checked != null) Switch(checked, { action?.invoke() }, Modifier.semantics { contentDescription = title }, enabled = enabled)
-        else if (action != null && value != null) Icon(Icons.Outlined.UnfoldMore, null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
+        else when (style) {
+            SettingStyle.Menu -> Icon(Icons.Outlined.UnfoldMore, null, Modifier.size(17.dp).testTag("setting-menu"), tint = colors.onSurfaceVariant)
+            SettingStyle.Navigation -> Icon(Icons.Outlined.ChevronRight, null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
+            else -> Unit
+        }
     }
 }
 
@@ -92,7 +106,7 @@ private fun Appearance(prefs: Preferences, vm: MainViewModel) {
     var open by remember { mutableStateOf(false) }
     val choices = mapOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")
     Box {
-        Setting("外观", Icons.Outlined.Contrast, choices[prefs.dark]) { open = true }
+        Setting("外观", Icons.Outlined.Contrast, choices[prefs.dark], style = SettingStyle.Menu) { open = true }
         DropdownMenu(open, { open = false }) {
             choices.forEach { (key, name) ->
                 DropdownMenuItem({ Text(name) }, {
@@ -110,7 +124,7 @@ internal fun LazyListScope.settingsPage(
     openBackup: () -> Unit, export: () -> Unit, recover: () -> Unit, licenses: () -> Unit,
 ) {
     item { Group("计算") {
-        Setting("工作日下班时间", Icons.Outlined.Schedule, prefs.cutoff.attendanceTime(), action = cutoff)
+        Setting("工作日下班时间", Icons.Outlined.Schedule, prefs.cutoff.attendanceTime(), style = SettingStyle.Time, action = cutoff)
         Separator()
         Setting("打卡时区", Icons.Outlined.Public, "北京时间")
     } }
@@ -191,7 +205,7 @@ internal fun LazyListScope.settingsPage(
             Separator()
             Setting("反馈问题") { open("/calculate_overtime/issues") }
             Separator()
-            Setting("开源许可与数据来源", action = licenses)
+            Setting("开源许可与数据来源", style = SettingStyle.Navigation, action = licenses)
         }
     }
 }
@@ -202,14 +216,16 @@ internal fun LicenseSheet(backdrop: com.kyant.backdrop.Backdrop, glass: Boolean,
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val texts = mapOf("项目许可证 · GPL-3.0" to "GPL-3.0.txt", "chinese-days · MIT" to "chinese-days-MIT.txt",
         "holiday-cn · MIT" to "holiday-cn-MIT.txt", "Backdrop · Apache-2.0" to "Backdrop-Apache-2.0.txt")
-    val key = selected
-    GlassSheet(key ?: "开源许可与数据来源", backdrop, glass, { if (key != null) selected = null else dismiss() }) {
-        if (key == null) {
+    val name = selected
+    if (name == null) {
+        GlassSheet("开源许可与数据来源", backdrop, glass, dismiss) {
             Text("节假日与调休", fontWeight = FontWeight.SemiBold)
             Text("优先通过 npmmirror 更新，备用来源为 jsDelivr。holiday-cn 提供 2025、2026 年备用离线安排。", fontSize = 15.sp)
-            for (name in texts.keys) Setting(name) { selected = name }
-        } else {
-            val text = remember(key) { context.assets.open("licenses/" + texts.getValue(key)).bufferedReader().use { it.readText() } }
+            for (license in texts.keys) Setting(license, style = SettingStyle.Navigation) { selected = license }
+        }
+    } else {
+        GlassSheet(name, backdrop, glass, { selected = null }) {
+            val text = remember(name) { context.assets.open("licenses/" + texts.getValue(name)).bufferedReader().use { it.readText() } }
             Text(text, fontSize = 13.sp)
         }
     }

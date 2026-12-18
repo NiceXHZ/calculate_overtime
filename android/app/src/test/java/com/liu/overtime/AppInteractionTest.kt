@@ -18,6 +18,43 @@ import java.io.File
 class AppInteractionTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    private fun scrollToAbout() {
+        compose.onNodeWithTag("main-page").performScrollToNode(hasText("开源许可与数据来源"))
+        compose.onNodeWithTag("main-page").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) {
+            it(0f, compose.activity.resources.displayMetrics.heightPixels.toFloat())
+        }
+    }
+
+    @Test fun onlyAppearanceShowsMenuAndAuthorOpensProfile() {
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithTag("setting-menu", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText("外观").performClick()
+        compose.onAllNodesWithText("深色").onLast().assertIsDisplayed().performClick()
+        scrollToAbout()
+        val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+        assertEquals(compose.onNodeWithText(version, useUnmergedTree = true).getUnclippedBoundsInRoot().right,
+            compose.onNodeWithText("NiceXHZ", useUnmergedTree = true).getUnclippedBoundsInRoot().right)
+        compose.onNodeWithTag("setting-menu", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("NiceXHZ").performScrollTo().performClick()
+        val intent = org.robolectric.Shadows.shadowOf(compose.activity).nextStartedActivity
+        assertEquals(android.content.Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://github.com/NiceXHZ", intent.dataString)
+    }
+
+    @Test fun licenseDetailsReturnToAnInteractiveList() {
+        compose.onNodeWithContentDescription("设置").performClick()
+        scrollToAbout()
+        compose.onNodeWithText("开源许可与数据来源").performClick()
+        for (name in listOf("chinese-days · MIT", "holiday-cn · MIT")) {
+            compose.onNodeWithText(name).performScrollTo().performClick()
+            compose.onNodeWithContentDescription("关闭$name").performClick()
+            compose.onNodeWithText("节假日与调休").assertIsDisplayed()
+        }
+        compose.onNodeWithContentDescription("关闭开源许可与数据来源").performClick()
+        compose.onNodeWithTag("glass-sheet").assertDoesNotExist()
+    }
+
     @Test fun shortcutNavigationClosesOtherPanelsAndRepeatedAddPreservesItsPicker() {
         compose.waitUntil(15_000) { RecordStore.get(compose.activity).state.value.loaded }
         compose.onNodeWithText("设置").performClick()
@@ -132,6 +169,8 @@ class AppInteractionTest {
         capture("statistics")
         compose.onNodeWithText("设置").performClick()
         capture("settings")
+        scrollToAbout()
+        capture("about-author")
         compose.runOnIdle {
             androidx.lifecycle.ViewModelProvider(compose.activity)[com.liu.overtime.ui.MainViewModel::class.java]
                 .updatePreferences(com.liu.overtime.ui.Preferences(glass = false, dark = "dark"))
