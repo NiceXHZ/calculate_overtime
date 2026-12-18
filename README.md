@@ -26,6 +26,15 @@
 
 看月报时，用手机或电脑[打开网页](https://calculate-overtime.vercel.app/)，点「导入 JSON」选择这个文件。**网页不会自动读取新打卡**，下次查看时需要重新导入最新文件。详见[首次打卡、电脑查看和网页补录](docs/WEB.md)。
 
+## 网页版预览
+
+手机浏览器中的浅色与深色月报。两张图使用同一份[虚构打卡数据](docs/preview/overtime_log.example.json)，共 23 天、64 次打卡。
+
+<p align="center">
+  <img src="docs/preview/web-light.png" width="46%" alt="浅色主题下的手机网页版，展示 2026 年 10 月加班统计和打卡热力图">
+  <img src="docs/preview/web-dark.png" width="46%" alt="深色主题下的手机网页版，展示同月加班统计和打卡热力图">
+</p>
+
 ## 加班怎么算
 
 默认下班时间为 **17:30**，可在设置中修改。中国大陆节假日和调休安排优先于星期判断。
