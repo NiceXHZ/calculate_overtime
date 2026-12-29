@@ -16,7 +16,8 @@ struct StatisticsView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var month = WorkTime.calendar.dateInterval(of: .month, for: .now)!.start
+    @State private var selection = ReportMonthSelection()
+    private var month: Date { selection.month(todayKey: todayKey) }
     @State private var updatedReport: ReportOutput?
 
     private var holidaysReady: Bool {
@@ -26,13 +27,17 @@ struct StatisticsView: View {
     }
 
     private var currentReport: MonthlyReport? {
-        guard let output = updatedReport, output.report.month == month else { return nil }
+        guard loaded, let output = updatedReport, output.input == input else { return nil }
         return output.report
     }
 
+    private var input: ReportInput {
+        ReportInput(month: month, todayKey: todayKey, log: log, cutoff: cutoff, holidays: holidays)
+    }
+
     var body: some View {
-        let input = ReportInput(month: month, todayKey: todayKey, log: log, cutoff: cutoff, holidays: holidays)
-        let exportableReport = loaded && holidaysReady && updatedReport?.input == input ? currentReport : nil
+        let input = self.input
+        let exportableReport = holidaysReady ? currentReport : nil
         reportContent
         .navigationTitle("统计")
         .navigationBarTitleDisplayMode(.inline)
@@ -78,7 +83,9 @@ struct StatisticsView: View {
                     ProgressView("正在核对节假日，完成后可导出")
                         .font(.footnote)
                 }
-                if let report = currentReport {
+                if !loaded {
+                    Text("记录尚未载入，请在设置中重新载入。")
+                } else if let report = currentReport {
                     MonthlyReportContent(report: report, select: select, usesColumns: expanded)
                         .transition(.opacity)
                 } else {
@@ -105,12 +112,12 @@ struct StatisticsView: View {
     }
 
     private var monthChooser: some View {
-        let currentMonth = WorkTime.calendar.dateInterval(of: .month, for: .now)?.start
+        let currentMonth = ReportMonthSelection.current(todayKey: todayKey)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
                 monthControl
                 Spacer(minLength: 0)
-                if let currentMonth, currentMonth != month {
+                if currentMonth != month {
                     Button("回到本月") { changeMonth(to: currentMonth) }
                         .font(.footnote.weight(.semibold))
                         .frame(minHeight: 44)
@@ -118,7 +125,7 @@ struct StatisticsView: View {
             }
             VStack(alignment: .leading, spacing: 5) {
                 monthControl
-                if let currentMonth, currentMonth != month {
+                if currentMonth != month {
                     Button("回到本月") { changeMonth(to: currentMonth) }
                         .font(.footnote.weight(.semibold))
                         .frame(minHeight: 44)
@@ -155,7 +162,7 @@ struct StatisticsView: View {
 
     private func changeMonth(to value: Date) {
         guard value != month else { return }
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { month = value }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { selection.select(value, todayKey: todayKey) }
         playAttendanceSelectionFeedback()
     }
 
@@ -474,7 +481,8 @@ struct MonthlyReportContent: View {
     }
 
     private func hours(_ seconds: Double) -> String {
-        (seconds / 3600).formatted(.number.precision(.fractionLength(0...1)))
+        if seconds > 0 && seconds < 180 { return "<0.1" }
+        return (seconds / 3600).formatted(.number.precision(.fractionLength(0...1)))
     }
 
     private var heatLegend: some View {

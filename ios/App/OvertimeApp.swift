@@ -99,19 +99,27 @@ private struct AttendanceHome: View {
         TabView(selection: $tab) {
             Tab("今天", systemImage: "clock", value: TabPage.today) {
                 NavigationStack {
-                    TodayView(today: today, log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
-                              clockIn: { Task { await model.clockIn() } },
-                              add: { sheetRouter.present(.editor(.now)) },
-                              details: { sheetRouter.present(.day(day)) })
+                    if model.loaded {
+                        TodayView(today: today, log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
+                                  clockIn: { Task { await model.clockIn() } },
+                                  add: { sheetRouter.present(.editor(.now)) },
+                                  details: { sheetRouter.present(.day(day)) })
+                    } else {
+                        unavailableRecords
+                    }
                 }
             }
             Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
                 NavigationStack {
-                    RecordsView(today: today, history: model.history, details: { sheetRouter.present(.day($0)) })
-                        .toolbar {
-                            Button("补录", systemImage: "plus") { sheetRouter.present(.editor(.now)) }
-                                .disabled(!model.loaded || model.working)
-                        }
+                    if model.loaded {
+                        RecordsView(today: today, history: model.history, details: { sheetRouter.present(.day($0)) })
+                            .toolbar {
+                                Button("补录", systemImage: "plus") { sheetRouter.present(.editor(.now)) }
+                                    .disabled(!model.loaded || model.working)
+                            }
+                    } else {
+                        unavailableRecords
+                    }
                 }
             }
             Tab("统计", systemImage: "chart.bar", value: TabPage.statistics) {
@@ -126,6 +134,16 @@ private struct AttendanceHome: View {
             Tab("设置", systemImage: "gearshape", value: TabPage.settings) {
                 NavigationStack { settings }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var unavailableRecords: some View {
+        if model.copyStatus == .paused {
+            ContentUnavailableView("记录尚未载入", systemImage: "exclamationmark.triangle",
+                                   description: Text("请在设置中检查存储状态并重新载入。"))
+        } else {
+            ProgressView("正在载入记录")
         }
     }
 
@@ -301,10 +319,24 @@ private struct AttendanceHome: View {
             } else {
                 Text("请先恢复共享存储连接或选择当前存储。")
             }
+            LabeledContent("本机应急副本", value: model.copyStatus.rawValue)
+            if model.copyStatus == .protected {
+                Text("请先将旧 attendance.json 移到本 App 文件夹之外，需要时手动导入合并，再重新检查。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if let checked = model.lastCopyCheck {
+                LabeledContent("上次核对成功") {
+                    Text(checked, format: .dateTime.year().month().day().hour().minute().second())
+                }
+            }
+            Button("重新检查应急副本", systemImage: "arrow.clockwise") {
+                Task { await model.reload() }
+            }
+            .disabled(model.copyStatus == .checking)
         } header: {
             Text("备份与恢复")
         } footer: {
-            Text("导入时可选择合并或替换。修改前最多保留 5 份本机副本，卸载后可能丢失，请定期导出完整 JSON。")
+            Text("在「文件 → 我的 iPhone」的本 App 文件夹中查看 attendance.json。回到 App 后会核对副本。删除 App 会丢失此文件，请另存到其他文件夹。修改前最多保留 5 份本机历史副本。")
         }
         .disabled(model.working)
     }

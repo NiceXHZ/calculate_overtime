@@ -28,6 +28,19 @@ enum SharedAttendance {
         UserDefaults.standard.set(groupIdentifier, forKey: groupKey)
     }
 
+    // Resolve a previously selected store without migration, changing defaults
+    // or enabling widgets. A copy check must never mutate the source.
+    static func existingStore(for destination: StorageRoute) throws -> AttendanceStore {
+        switch destination {
+        case .disconnected: throw StorageIssue.disconnected
+        case .local: return try privateStore()
+        case .shared(let id):
+            guard let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+            else { throw AttendanceError.unavailable }
+            return AttendanceStore(directory: root.appendingPathComponent("Attendance", isDirectory: true))
+        }
+    }
+
     static func store(requireGroup: Bool, forRecovery: Bool = false) throws -> AttendanceStore {
         // Widgets have their own defaults and can only access their signed group.
         let destination = requireGroup ? StorageRoute(previousGroup: nil, availableGroup: groupIdentifier) : route
@@ -38,9 +51,7 @@ enum SharedAttendance {
             guard !requireGroup else { throw AttendanceError.unavailable }
             return try privateStore()
         case .shared(let id):
-            guard let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
-            else { throw AttendanceError.unavailable }
-            let shared = AttendanceStore(directory: root.appendingPathComponent("Attendance", isDirectory: true))
+            let shared = try existingStore(for: destination)
             if requireGroup {
                 guard shared.widgetEnabled(for: id) else { throw AttendanceError.unavailable }
                 return shared
@@ -67,13 +78,7 @@ enum SharedAttendance {
     }
 
     static func originalData(privateSource: Bool) throws -> Data {
-        if privateSource { return try privateStore().rawData() }
-        if case .shared(let id) = route,
-           let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) {
-            return try AttendanceStore(directory: root.appendingPathComponent("Attendance", isDirectory: true)).rawData()
-        }
-        guard route == .local else { throw StorageIssue.disconnected }
-        return try privateStore().rawData()
+        try existingStore(for: privateSource ? .local : route).rawData()
     }
 
     private static func privateStore() throws -> AttendanceStore {
@@ -97,20 +102,6 @@ enum SharedAttendance {
 
     static func refreshWidgets() {
         WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
-    }
-}
-
-struct RecordClockInIntent: AppIntent {
-    static let title: LocalizedStringResource = "记录打卡"
-    static let description: IntentDescription? = IntentDescription("按北京时间记下当前打卡时间。")
-
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        let now = Date.now
-        if try SharedAttendance.clockIn(at: now, requireGroup: false).changed {
-            let recordedTime = WorkTime.date(WorkTime.milliseconds(now))
-            return .result(dialog: "已打卡，\(WorkTime.time(recordedTime))。")
-        }
-        return .result(dialog: "刚刚已经打卡。")
     }
 }
 

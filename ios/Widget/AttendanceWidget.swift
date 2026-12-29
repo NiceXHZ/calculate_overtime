@@ -75,8 +75,12 @@ private struct ClockProvider: TimelineProvider {
             completion(Timeline(entries: entries, policy: .after(entry.date.addingTimeInterval(300))))
             return
         }
-        entries.append(ClockEntry(date: tomorrow, summary: ClockSummary(log: log, date: tomorrow,
-                                                                          previous: entry.summary, previousDate: entry.date)))
+        let nextSummary = ClockSummary(log: log, date: tomorrow, previous: entry.summary, previousDate: entry.date)
+        let continuing = entry.feedback.flatMap { $0.expiry > tomorrow ? $0 : nil }
+        entries.append(ClockEntry(date: tomorrow, summary: nextSummary, feedback: continuing))
+        if let continuing {
+            entries.append(ClockEntry(date: continuing.expiry, summary: nextSummary))
+        }
         completion(Timeline(entries: entries, policy: .after(tomorrow)))
     }
 

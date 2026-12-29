@@ -1,5 +1,21 @@
 import Foundation
 
+struct ReportMonthSelection {
+    private var selected: Date?
+
+    func month(todayKey: String) -> Date {
+        selected ?? Self.current(todayKey: todayKey)
+    }
+
+    static func current(todayKey: String) -> Date {
+        WorkTime.start(String(todayKey.prefix(7)) + "-01") ?? WorkTime.calendar.dateInterval(of: .month, for: .now)!.start
+    }
+
+    mutating func select(_ month: Date, todayKey: String) {
+        selected = month == Self.current(todayKey: todayKey) ? nil : month
+    }
+}
+
 struct MonthlyReport: Equatable, Identifiable, Sendable {
     struct Day: Equatable, Identifiable, Sendable {
         let key: String
@@ -46,10 +62,11 @@ struct MonthlyReport: Equatable, Identifiable, Sendable {
         let yearPrefix = String(WorkTime.day(first).prefix(4)) + "-"
         hasHolidayData = holidays.keys.contains { $0.hasPrefix(yearPrefix) }
         let monthRange = calendar.range(of: .day, in: .month, for: first) ?? 1..<1
-        let summaries: [Day] = monthRange.compactMap { number in
-            guard let date = calendar.date(byAdding: .day, value: number - 1, to: first) else { return nil }
+        let summaries: [Day] = monthRange.compactMap { ordinal in
+            guard let date = calendar.date(byAdding: .day, value: ordinal - 1, to: first),
+                  calendar.isDate(date, equalTo: first, toGranularity: .month) else { return nil }
             let key = WorkTime.day(date)
-            return Day(key: key, number: number, punches: log.entryCount(on: key),
+            return Day(key: key, number: calendar.component(.day, from: date), punches: log.entryCount(on: key),
                        overtimeSeconds: log.overtime(on: key, cutoff: cutoffMinutes, holiday: holidays[key]),
                        isToday: key == todayKey)
         }

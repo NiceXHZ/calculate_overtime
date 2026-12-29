@@ -50,6 +50,18 @@ final class AttendanceModel {
 
     private(set) var route: StorageRoute = .local
     private(set) var migrationFailed = false
+    enum CopyStatus: String {
+        case checking = "正在核对"
+        case current = "已核对"
+        case protected = "已保留旧副本"
+        case failed = "更新失败，请重试或导出 JSON"
+        case paused = "主记录不可用，已暂停更新"
+    }
+
+    private(set) var copyStatus: CopyStatus = .checking
+    private(set) var lastCopyCheck = UserDefaults.standard.object(forKey: "attendanceCopyChecked") as? Date
+    private static let protectCopyKey = "attendancePreservePreviousCopy"
+    @ObservationIgnored private var copyTask: Task<Date, Error>?
     private var reloadPending = false
     // One process-wide observer. No view or model pointer crosses the C callback boundary.
     static let recordsChanged = Notification.Name(SharedAttendance.changeName)
@@ -75,6 +87,12 @@ final class AttendanceModel {
 
     func switchContainer() async {
         guard !working else { return }
+        copyTask?.cancel()
+        // A new container may already contain other punches. Preserve the old
+        // file across relaunches until moved aside or identical to the new log.
+        UserDefaults.standard.set(true, forKey: Self.protectCopyKey)
+        UserDefaults.standard.removeObject(forKey: "attendanceCopyChecked")
+        lastCopyCheck = nil
         SharedAttendance.acceptCurrentContainer()
         pendingUndo = nil
         snapshot = Snapshot(log: AttendanceLog())
@@ -88,6 +106,8 @@ final class AttendanceModel {
     func reload() async {
         guard !working else { reloadPending = true; return }
         route = SharedAttendance.route
+        copyStatus = .checking
+        copyTask?.cancel()
         loadGeneration += 1
         let generation = loadGeneration
         let current = log
@@ -100,12 +120,88 @@ final class AttendanceModel {
             if let update { snapshot = update }
             loaded = true
             migrationFailed = false
+            refreshEmergencyCopy()
         } catch {
             guard generation == loadGeneration else { return }
-            loaded = false
-            migrationFailed = route != .disconnected && error is SharedAttendance.StorageIssue
+            markUnavailable(migration: error is SharedAttendance.StorageIssue)
             self.error = error.localizedDescription
         }
+    }
+
+    private func markUnavailable(migration: Bool) {
+        loadGeneration += 1
+        copyTask?.cancel()
+        copyTask = nil
+        route = SharedAttendance.route
+        loaded = false
+        pendingUndo = nil
+        notice = nil
+        copyStatus = .paused
+        migrationFailed = migration && route != .disconnected
+    }
+
+    private func refreshEmergencyCopy() {
+        let generation = loadGeneration
+        let expected = log
+        let source = route
+        guard loaded, !migrationFailed, source != .disconnected else {
+            copyStatus = .paused
+            return
+        }
+        copyStatus = .checking
+        let protect = UserDefaults.standard.bool(forKey: Self.protectCopyKey)
+        let task = Task.detached(priority: .utility) {
+            try Self.checkCopy(expected, source: source, protect: protect)
+        }
+        copyTask = task
+        Task {
+            let result = await task.result
+            guard generation == loadGeneration else { return }
+            copyTask = nil
+            guard source == SharedAttendance.route else {
+                await reload()
+                return
+            }
+            switch result {
+            case .success(let checked):
+                copyStatus = .current
+                lastCopyCheck = checked
+                UserDefaults.standard.set(checked, forKey: "attendanceCopyChecked")
+                UserDefaults.standard.removeObject(forKey: Self.protectCopyKey)
+            case .failure(AttendanceStore.CopyError.preserveExisting):
+                UserDefaults.standard.set(true, forKey: Self.protectCopyKey)
+                copyStatus = .protected
+            case .failure(AttendanceStore.CopyError.stale):
+                // A widget committed before the check, even if its notification was missed.
+                await reload()
+            case .failure:
+                copyStatus = .failed
+            }
+        }
+    }
+
+    // Never wait for a file presenter while holding the cross-process store lock.
+    nonisolated private static func checkCopy(_ log: AttendanceLog, source: StorageRoute, protect: Bool) throws -> Date {
+        try Task.checkCancellation()
+        let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                     appropriateFor: nil, create: true)
+        let target = directory.appendingPathComponent("attendance.json")
+        var coordinationError: NSError?
+        var result: Result<Date, Error>?
+        NSFileCoordinator().coordinate(writingItemAt: target, options: .forReplacing,
+                                       error: &coordinationError) { url in
+            result = Result {
+                try Task.checkCancellation()
+                guard url.standardizedFileURL == target.standardizedFileURL,
+                      source == SharedAttendance.route else { throw AttendanceError.unavailable }
+                let store = try SharedAttendance.existingStore(for: source)
+                try store.syncEmergencyCopy(to: url, matching: log, route: source, protectExisting: protect)
+                return Date.now
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw AttendanceError.unavailable }
+        return try result.get()
     }
 
     func clockIn() async {
@@ -165,6 +261,9 @@ final class AttendanceModel {
                 return try SharedAttendance.store(requireGroup: false).load().encoded()
             }.value
         } catch {
+            if error is SharedAttendance.StorageIssue || SharedAttendance.route != route {
+                markUnavailable(migration: error is SharedAttendance.StorageIssue)
+            }
             reportFileError(error)
             return nil
         }
@@ -209,7 +308,7 @@ final class AttendanceModel {
     }
 
     func restoreBackup(from url: URL?) async {
-        await change {
+        await change(allowsRecovery: true) {
             let store = try SharedAttendance.store(requireGroup: false, forRecovery: true)
             let result: AttendanceStore.Mutation
             if let url {
@@ -266,12 +365,17 @@ final class AttendanceModel {
         holidayMessage = nil
         defaults.set(Date.now, forKey: key)
         do {
-            let updated = try await Task.detached { try await HolidayData.refresh(minimumYear: current.lastYear) }.value
+            let updated = try await HolidayData.refresh(minimumYear: current.lastYear)
             holidaySnapshot = updated
             if manual {
                 holidayMessage = updated.days == current.days ? "已检查，节假日安排没有变化。" : "已更新，统计已按新安排重新计算。"
             }
         } catch {
+            if Task.isCancelled {
+                if let attempted { defaults.set(attempted, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+                return
+            }
             let reason = error is URLError ? "暂时无法获取有效的节假日数据" : "无法保存节假日缓存"
             holidayMessage = reason + (current.days.isEmpty ? "，暂按星期计算。" : "，继续使用本地安排。")
         }
@@ -279,11 +383,17 @@ final class AttendanceModel {
 
     @discardableResult
     private func change(
+        allowsRecovery: Bool = false,
         _ operation: @escaping @Sendable () throws -> AttendanceStore.Mutation,
         apply: (Bool) -> Void
     ) async -> Bool {
         guard !working else { return false }
+        guard loaded || allowsRecovery else {
+            error = "记录尚未载入，请先在设置中重新载入。"
+            return false
+        }
         working = true
+        copyTask?.cancel()
         loadGeneration += 1
         defer { finishWork() }
         let current = log
@@ -294,15 +404,19 @@ final class AttendanceModel {
             }.value
             if let update { snapshot = update }
             loaded = true
+            route = SharedAttendance.route
+            migrationFailed = false
             apply(changed)
+            refreshEmergencyCopy()
             return true
         } catch {
             if let failure = error as? ReloadAfterRestoreError {
-                pendingUndo = nil
-                notice = nil
-                loaded = false
-                route = SharedAttendance.route
-                migrationFailed = failure.migrationFailed && route != .disconnected
+                markUnavailable(migration: failure.migrationFailed)
+            } else if error is SharedAttendance.StorageIssue || SharedAttendance.route != route {
+                markUnavailable(migration: error is SharedAttendance.StorageIssue)
+            } else if loaded && copyStatus == .checking {
+                // This operation invalidated a pending check without committing a new log.
+                refreshEmergencyCopy()
             }
             reportFailure(error)
             return false

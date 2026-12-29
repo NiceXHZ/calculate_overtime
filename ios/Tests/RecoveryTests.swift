@@ -21,6 +21,23 @@ final class RecoveryTests: XCTestCase {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
+    func testFailedStagingDoesNotRotateAnyHistory() throws {
+        let start = try XCTUnwrap(WorkTime.start("2025-01-01"))
+        for i in 0..<7 { try store.add(start.addingTimeInterval(Double(i))) }
+        let slots = try files(startingWith: "attendance-backup-")
+        XCTAssertEqual(slots.count, 5)
+        let original = try ([file] + slots).map { try Data(contentsOf: $0) }
+        for name in [".attendance-next", ".attendance-prior"] {
+            let blocked = directory.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
+            try Data("keep".utf8).write(to: blocked.appendingPathComponent("marker"))
+            XCTAssertThrowsError(try store.add(start.addingTimeInterval(20)))
+            XCTAssertEqual(try ([file] + slots).map { try Data(contentsOf: $0) }, original)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: blocked.path), ["marker"])
+            try FileManager.default.removeItem(at: blocked)
+        }
+    }
+
     func testWidgetAndAppRotateOnlyBeforeChangesAndSkipDamagedBackup() throws {
         let start = try XCTUnwrap(WorkTime.start("2026-12-04"))
         let unrelated = directory.appendingPathComponent("attendance-backup-personal.json")
@@ -104,5 +121,54 @@ final class RecoveryTests: XCTestCase {
         XCTAssertTrue(try store.clockIn(at: start))
         XCTAssertEqual(try store.restore(contentsOf: source).log, AttendanceLog())
         XCTAssertTrue(try store.restoreLatest().log.contains(start))
+    }
+
+    func testUnreadableNewestBackupMustNotSilentlyRestoreAnOlderOne() throws {
+        let start = try XCTUnwrap(WorkTime.start("2025-12-04"))
+        for n in 0..<3 { try store.add(start.addingTimeInterval(Double(n * 60))) }
+        let saved = try store.rawData()
+        let slot = directory.appendingPathComponent("attendance-backup-1.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: slot.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: slot.path) }
+        guard !FileManager.default.isReadableFile(atPath: slot.path) else { throw XCTSkip("Privileged test runner") }
+        XCTAssertThrowsError(try store.restoreLatest())
+        XCTAssertEqual(try store.rawData(), saved)
+    }
+
+    func testValidLatestBackupThatExpandsPastLimitMustNotFallBack() throws {
+        let start = try XCTUnwrap(WorkTime.start("2025-01-01"))
+        for i in 0..<3 { try store.add(start.addingTimeInterval(Double(i))) }
+        let current = try store.rawData()
+        // The supported single timestamp becomes an array on export (+2 bytes).
+        var latest = Data(#"{"1970-01-01":{"entries":0,"note":""}}"#.utf8)
+        latest.insert(contentsOf: Data(repeating: 97, count: AttendanceLog.maxBytes - latest.count),
+                      at: latest.count - 3)
+        let slot = directory.appendingPathComponent("attendance-backup-1.json")
+        try latest.write(to: slot)
+        XCTAssertEqual(try AttendanceLog(data: latest).entryCount(on: "1970-01-01"), 1)
+        XCTAssertThrowsError(try store.restoreLatest()) { error in
+            guard case AttendanceError.tooLarge = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertEqual(try store.rawData(), current)
+        XCTAssertEqual(try Data(contentsOf: slot), latest)
+    }
+
+    func testMigrationChecksArchiveBeforeChangingSharedRecordsAndPreservesOriginal() throws {
+        let shared = AttendanceStore(directory: directory.appendingPathComponent("shared"))
+        let archive = directory.appendingPathComponent("attendance-migrated.json")
+        let legacy = Data(#"{"2025-01-01":{"entries":"2025-01-01T08:00:00+08:00"}}"#.utf8)
+        try legacy.write(to: file)
+        try shared.add(try XCTUnwrap(WorkTime.start("2025-01-02")))
+        let original = try shared.rawData()
+        try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: false)
+        try Data("keep".utf8).write(to: archive.appendingPathComponent("marker"))
+        XCTAssertThrowsError(try store.migrateRecords(into: shared))
+        XCTAssertEqual(try shared.rawData(), original)
+        XCTAssertEqual(try store.rawData(), legacy)
+        try FileManager.default.removeItem(at: archive)
+        try store.migrateRecords(into: shared)
+        XCTAssertEqual(try Data(contentsOf: archive), legacy)
+        XCTAssertEqual(try shared.load().dates, ["2025-01-01", "2025-01-02"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 }

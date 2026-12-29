@@ -2,6 +2,14 @@
 
 [安装与升级](README.md) · [全部发布包](https://github.com/NiceXHZ/calculate_overtime/releases) · [历史版本详细记录](https://github.com/NiceXHZ/calculate_overtime/blob/ios-v1.4.18/ios/CHANGELOG.md)
 
+## 1.4.19（build 38，尚未正式发布）
+
+- 主 App 自动核对本机应急副本 `attendance.json`，可通过「文件」或访达拷出。卸载前请另存到 App 文件夹之外。
+- 改进存储迁移和历史备份保护。最新有效副本暂时无法读取或转换时，恢复会停止并提示原因。
+- 优化 JSON 合并，修复部分日期校验和大整数附加字段保存问题。
+- 月报默认跟随北京时间切月，手动选择的历史月份保持不变。修正小组件跨午夜的打卡提示。
+- 限制节假日下载大小，完善取消更新和离线调休处理。
+
 ## 1.4.18（build 37）
 
 - 内置 2004–2027 年中国大陆节假日和调休安排，设置中可手动更新。切换月份不再重复联网。

@@ -38,6 +38,7 @@ enum WorkTime {
     }
 
     static func start(_ key: String) -> Date? {
+        guard key.utf8.count == 10 else { return nil }
         let parts = key.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]),
               let day = Int(parts[2]), let date = calendar.date(from: .init(year: year, month: month, day: day)),
@@ -87,19 +88,21 @@ enum WorkTime {
     }
 
     static func duration(_ seconds: Int) -> String {
+        if (1..<60).contains(seconds) { return "不足 1 分钟" }
         let minutes = seconds / 60
         return minutes < 60 ? "\(minutes) 分钟" : "\(minutes / 60) 小时 \(minutes % 60) 分"
     }
 }
 
 private enum JSONValue: Codable, Equatable, Sendable {
-    case string(String), integer(Int64), number(Double), bool(Bool), array([Self]), object([String: Self]), null
+    case string(String), integer(Int64), unsigned(UInt64), number(Double), bool(Bool), array([Self]), object([String: Self]), null
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() { self = .null }
         else if let value = try? container.decode(Bool.self) { self = .bool(value) }
         else if let value = try? container.decode(Int64.self) { self = .integer(value) }
+        else if let value = try? container.decode(UInt64.self) { self = .unsigned(value) }
         else if let value = try? container.decode(Double.self) { self = .number(value) }
         else if let value = try? container.decode(String.self) { self = .string(value) }
         else if let value = try? container.decode([Self].self) { self = .array(value) }
@@ -111,6 +114,7 @@ private enum JSONValue: Codable, Equatable, Sendable {
         switch self {
         case .string(let value): try container.encode(value)
         case .integer(let value): try container.encode(value)
+        case .unsigned(let value): try container.encode(value)
         case .number(let value): try container.encode(value)
         case .bool(let value): try container.encode(value)
         case .array(let value): try container.encode(value)
@@ -148,6 +152,7 @@ struct WidgetClockFeedback: Codable, Equatable {
 }
 
 struct AttendanceLog: Equatable, Sendable {
+    private static let isoPattern = #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,3})?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])\z"#
     static let maxBytes = 8 * 1024 * 1024
 
     private struct Day: Equatable, Sendable {
@@ -181,8 +186,7 @@ struct AttendanceLog: Equatable, Sendable {
                 case .integer(let number) where (-8_640_000_000_000_000...8_640_000_000_000_000).contains(number):
                     milliseconds = number
                 case .string(let string):
-                    let pattern = #"^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,3})?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$"#
-                    guard string.range(of: pattern, options: .regularExpression) != nil,
+                    guard string.utf8.count <= 29, string.range(of: Self.isoPattern, options: .regularExpression) != nil,
                           WorkTime.start(String(string.prefix(10))) != nil,
                           let date = fractional.date(from: string) ?? standard.date(from: string) else {
                         throw AttendanceError.invalidBackup
@@ -196,7 +200,7 @@ struct AttendanceLog: Equatable, Sendable {
                 }
                 let actualDay = WorkTime.day(date)
                 if actualDay == key { return milliseconds }
-                if repairRoundedMidnight, case .integer = value,
+                if repairRoundedMidnight, actualDay.utf8.count == 10, case .integer = value,
                    date == WorkTime.calendar.date(byAdding: .day, value: 1, to: start) {
                     // 早期 iOS 版本可能把当天最后一个带小数的时间进位到午夜。
                     relocated[actualDay, default: []].append(milliseconds)
@@ -265,10 +269,19 @@ struct AttendanceLog: Equatable, Sendable {
                 result.days[key] = incoming
                 continue
             }
-            let localCounts = Dictionary(grouping: current.times, by: { $0 }).mapValues(\.count)
-            let incomingCounts = Dictionary(grouping: incoming.times, by: { $0 }).mapValues(\.count)
-            let times = localCounts.merging(incomingCounts, uniquingKeysWith: max)
-                .flatMap { time, count in Array(repeating: time, count: count) }.sorted()
+            // Both inputs are sorted. Pair equal occurrences once, preserving
+            // the greater multiplicity without grouping or re-sorting the day.
+            var local = current.times[...]
+            var remote = incoming.times[...]
+            var times: [Int64] = []
+            times.reserveCapacity(max(local.count, remote.count))
+            while let a = local.first, let b = remote.first {
+                times.append(min(a, b))
+                if a <= b { local.removeFirst() }
+                if b <= a { remote.removeFirst() }
+            }
+            times.append(contentsOf: local)
+            times.append(contentsOf: remote)
             result.days[key] = Day(times: times, fields: current.fields.merging(incoming.fields) { current, _ in current })
         }
         return result
@@ -276,7 +289,11 @@ struct AttendanceLog: Equatable, Sendable {
 
     mutating func insert(_ date: Date) throws {
         let time = WorkTime.milliseconds(date)
-        let key = WorkTime.day(WorkTime.date(time))
+        let rounded = WorkTime.date(time)
+        let key = WorkTime.day(rounded)
+        guard key.utf8.count == 10, WorkTime.calendar.component(.era, from: rounded) == 1 else {
+            throw AttendanceError.invalidChange
+        }
         var day = days[key] ?? Day()
         guard !day.times.contains(time) else { throw AttendanceError.invalidChange }
         day.times.append(time)
@@ -317,6 +334,95 @@ struct AttendanceStore: Sendable {
 
     func load() throws -> AttendanceLog {
         try locked { try read() }
+    }
+
+    enum CopyError: Error { case stale, preserveExisting }
+
+    // Only the host app supplies a coordinated Documents URL. The public file
+    // is never used as input to a mutation or migration.
+    @discardableResult
+    func syncEmergencyCopy(to url: URL, matching snapshot: AttendanceLog, route: StorageRoute,
+                           protectExisting: Bool = false) throws -> Bool {
+        guard route != .disconnected else { throw AttendanceError.unavailable }
+        try Task.checkCancellation()
+        let data = try snapshot.encoded()
+        // The file coordinator owns the destination. Stage changed bytes in
+        // private tmp, so a killed writer cannot leave partial JSON in Documents.
+        let size = try Self.regularFileSize(url)
+        let matches = try size == data.count && readDocument(url) == data
+        let staged = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { if !matches { try? FileManager.default.removeItem(at: staged) } }
+        if !matches {
+            if size != nil && protectExisting { throw CopyError.preserveExisting }
+            #if os(iOS)
+            try data.write(to: staged, options: [.withoutOverwriting, .completeFileProtection])
+            #else
+            try data.write(to: staged, options: .withoutOverwriting)
+            #endif
+            let handle = try FileHandle(forWritingTo: staged)
+            defer { try? handle.close() }
+            try handle.synchronize()
+        }
+        return try locked {
+            try Task.checkCancellation()
+            // Recheck after staging under the same cross-process lock as widget
+            // commits. Older files can encode the same log using ISO strings.
+            let primary = try localData()
+            if primary != data {
+                guard try decodeLocal(primary) == snapshot else { throw CopyError.stale }
+            }
+            if matches {
+                // A byte-identical file may have been copied in with a weaker protection class.
+                #if os(iOS)
+                let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+                if attributes[.protectionKey] as? FileProtectionType != .complete {
+                    try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+                }
+                #endif
+                return false
+            }
+            if let size = try Self.regularFileSize(url) {
+                guard primary != nil, !protectExisting else { throw CopyError.preserveExisting }
+                // Empty storage is not evidence of an intentional clear. Deleting
+                // the last punch or restoring an empty file rotates the prior log
+                // into slot one. Never erase an unrelated, still usable copy.
+                if snapshot.latest == nil, size <= AttendanceLog.maxBytes {
+                    let old = try readDocument(url)
+                    if let prior = try? AttendanceLog(data: old), prior.latest != nil {
+                        guard let previous = try? readBounded(FileHandle(forReadingFrom: backup(1))),
+                              try decodeLocal(previous) == prior else { throw CopyError.preserveExisting }
+                    }
+                }
+            }
+            try Task.checkCancellation()
+            // Never fall back to a non-atomic copy if the rename fails.
+            guard rename(staged.path, url.path) == 0 else { throw AttendanceError.system(errno) }
+            return true
+        }
+    }
+
+    private func readDocument(_ url: URL) throws -> Data {
+        // Recheck the opened descriptor in case the public path was swapped.
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw AttendanceError.system(errno) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
+            throw AttendanceError.invalidBackup
+        }
+        return try readBounded(file)
+    }
+
+    // fileExists also returns false for inaccessible files and dangling links.
+    private static func regularFileSize(_ url: URL) throws -> Int? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
+            let code = errno
+            if code == ENOENT { return nil }
+            throw AttendanceError.system(code)
+        }
+        guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw AttendanceError.system(EINVAL) }
+        return Int(info.st_size)
     }
 
     func clockIn(at now: Date = .now) throws -> Bool {
@@ -370,13 +476,15 @@ struct AttendanceStore: Sendable {
 
     func migrateRecords(into shared: AttendanceStore) throws {
         guard directory.standardizedFileURL != shared.directory.standardizedFileURL,
-              FileManager.default.fileExists(atPath: file.path) else { return }
+              try Self.regularFileSize(file) != nil else { return }
         try locked {
-            guard FileManager.default.fileExists(atPath: file.path) else { return }
-            let data = try read().encoded()
-            try shared.merge(data)
-            try data.write(to: directory.appendingPathComponent("attendance-migrated.json"), options: .atomic)
-            try FileManager.default.removeItem(at: file)
+            guard try Self.regularFileSize(file) != nil else { return }
+            let archive = directory.appendingPathComponent("attendance-migrated.json")
+            _ = try Self.regularFileSize(archive)
+            try shared.merge(read().encoded())
+            // Keep the original bytes. A same-directory rename needs no second
+            // copy of the log and leaves the source in place on failure.
+            guard rename(file.path, archive.path) == 0 else { throw AttendanceError.system(errno) }
         }
     }
 
@@ -430,7 +538,7 @@ struct AttendanceStore: Sendable {
     }
 
     func recoveryTarget(shared: AttendanceStore) throws -> AttendanceStore {
-        guard FileManager.default.fileExists(atPath: file.path) else { return shared }
+        guard try Self.regularFileSize(file) != nil else { return shared }
         do { _ = try load() }
         catch AttendanceError.invalidBackup, AttendanceError.tooLarge { return self }
         do { _ = try shared.load() }
@@ -459,10 +567,17 @@ struct AttendanceStore: Sendable {
     func restoreLatest() throws -> Mutation {
         try locked {
             for index in 1...Self.backupCount {
-                guard let data = try? readBounded(FileHandle(forReadingFrom: backup(index))),
-                      let incoming = try? decodeLocal(data),
-                      let encoded = try? incoming.encoded() else { continue }
-                return try restoreLocked(incoming, encoded: encoded)
+                let slot = backup(index)
+                guard try Self.regularFileSize(slot) != nil else { continue }
+                // Unreadable is not the same as corrupt: do not silently roll
+                // further back when a newer slot is locked or unavailable.
+                let data: Data
+                do { data = try readDocument(slot) }
+                catch AttendanceError.tooLarge { continue }
+                guard let incoming = try? decodeLocal(data) else { continue }
+                // A valid legacy record may expand beyond the limit during
+                // normalization. Never substitute a different backup for it.
+                return try restoreLocked(incoming, encoded: incoming.encoded())
             }
             throw AttendanceError.noBackup
         }
@@ -484,22 +599,31 @@ struct AttendanceStore: Sendable {
     }
 
     private func save(_ data: Data, previous: Data?) throws {
-        if let previous {
-            // Only rotate our fixed slots. A failed backup must leave the active file intact.
-            for index in 1...Self.backupCount where FileManager.default.fileExists(atPath: backup(index).path) {
-                guard try backup(index).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                    throw AttendanceError.system(EINVAL)
-                }
-            }
-            for index in (2...Self.backupCount).reversed() {
-                if rename(backup(index - 1).path, backup(index).path) != 0 {
-                    let code = errno
-                    guard code == ENOENT else { throw AttendanceError.system(code) }
-                }
-            }
-            try previous.write(to: backup(1), options: .atomic)
+        guard let previous else {
+            try data.write(to: file, options: .atomic)
+            return
         }
-        try data.write(to: file, options: .atomic)
+        for index in 1...Self.backupCount {
+            _ = try Self.regularFileSize(backup(index))
+        }
+        // Prepare both writes before touching history. These private paths are
+        // serialized by attendance.lock and reused after a process interruption.
+        let next = directory.appendingPathComponent(".attendance-next")
+        let prior = directory.appendingPathComponent(".attendance-prior")
+        defer {
+            _ = unlink(next.path)
+            _ = unlink(prior.path)
+        }
+        try data.write(to: next, options: .atomic)
+        try previous.write(to: prior, options: .atomic)
+        for index in (2...Self.backupCount).reversed() {
+            if rename(backup(index - 1).path, backup(index).path) != 0 {
+                let code = errno
+                guard code == ENOENT else { throw AttendanceError.system(code) }
+            }
+        }
+        guard rename(prior.path, backup(1).path) == 0 else { throw AttendanceError.system(errno) }
+        guard rename(next.path, file.path) == 0 else { throw AttendanceError.system(errno) }
     }
 
     private func read() throws -> AttendanceLog {

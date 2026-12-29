@@ -27,11 +27,15 @@ enum HolidayData {
             return Snapshot(days: bundled.days, updated: nil)
         }
         // Keep the original two offline notices as an independent fallback.
-        var days: [String: Bool] = [:]
+        var notices: [Int: HolidayNotice] = [:]
         for year in [2025, 2026] {
             guard let url = Bundle.main.url(forResource: "holidays-\(year)", withExtension: "json"),
                   let data = try? Data(contentsOf: url), let notice = HolidayNotice(data: data, year: year) else { continue }
-            days.merge(notice.overrides(following: nil)) { _, new in new }
+            notices[year] = notice
+        }
+        var days: [String: Bool] = [:]
+        for (year, notice) in notices {
+            days.merge(notice.overrides(following: notices[year + 1])) { _, new in new }
         }
         return Snapshot(days: days, updated: nil)
     }
@@ -45,13 +49,28 @@ enum HolidayData {
         for source in sources {
             guard let url = URL(string: source) else { continue }
             let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
+            try Task.checkCancellation()
+            guard let data = try? await download(request),
                   let calendar = HolidayCalendar(data: data), calendar.years.upperBound >= minimumYear else { continue }
+            try Task.checkCancellation()
             try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: path, options: .atomic)
             return Snapshot(days: calendar.days, updated: .now)
         }
         throw URLError(.badServerResponse)
+    }
+
+    private static func download(_ request: URLRequest) async throws -> Data {
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              response.expectedContentLength <= Int64(HolidayCalendar.limit) else {
+            throw URLError(.badServerResponse)
+        }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < HolidayCalendar.limit else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        return data
     }
 }
