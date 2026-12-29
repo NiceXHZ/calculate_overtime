@@ -10,14 +10,14 @@ final class AttendanceModel {
         let log: AttendanceLog
         let history: AttendanceHistory
 
-        init(log: AttendanceLog) {
+        init(log: AttendanceLog, previous: Self? = nil) {
             self.log = log
-            history = AttendanceHistory(log: log)
+            history = AttendanceHistory(log: log, reusing: previous?.history)
         }
 
-        static func updated(log: AttendanceLog, previous: AttendanceLog) -> Self? {
-            guard log != previous else { return nil }
-            return Self(log: log)
+        static func updated(log: AttendanceLog, previous: Self) -> Self? {
+            guard log != previous.log else { return nil }
+            return Self(log: log, previous: previous)
         }
     }
 
@@ -62,7 +62,8 @@ final class AttendanceModel {
     private(set) var lastCopyCheck = UserDefaults.standard.object(forKey: "attendanceCopyChecked") as? Date
     private static let protectCopyKey = "attendancePreservePreviousCopy"
     @ObservationIgnored private var copyTask: Task<Date, Error>?
-    private var reloadPending = false
+    @ObservationIgnored private var reloading = false
+    @ObservationIgnored private var reloadPending = false
     // One process-wide observer. No view or model pointer crosses the C callback boundary.
     static let recordsChanged = Notification.Name(SharedAttendance.changeName)
     private static let observeRecords: Void = {
@@ -79,10 +80,13 @@ final class AttendanceModel {
 
     private func finishWork() {
         working = false
-        if reloadPending {
-            reloadPending = false
-            Task { await reload() }
-        }
+        schedulePendingReload()
+    }
+
+    private func schedulePendingReload() {
+        guard reloadPending, !working, !reloading else { return }
+        reloadPending = false
+        Task { await reload() }
     }
 
     func switchContainer() async {
@@ -104,25 +108,31 @@ final class AttendanceModel {
     private var loadGeneration = 0
 
     func reload() async {
-        guard !working else { reloadPending = true; return }
+        // A burst of notifications while reading needs only one trailing read.
+        guard !working, !reloading else { reloadPending = true; return }
+        reloading = true
+        defer {
+            reloading = false
+            schedulePendingReload()
+        }
         route = SharedAttendance.route
         copyStatus = .checking
         copyTask?.cancel()
         loadGeneration += 1
         let generation = loadGeneration
-        let current = log
+        let current = snapshot
         do {
             let update = try await Task.detached {
                 let saved = try SharedAttendance.store(requireGroup: false).load()
                 return Snapshot.updated(log: saved, previous: current)
             }.value
-            guard generation == loadGeneration else { return }
+            guard generation == loadGeneration, !reloadPending else { return }
             if let update { snapshot = update }
             loaded = true
             migrationFailed = false
             refreshEmergencyCopy()
         } catch {
-            guard generation == loadGeneration else { return }
+            guard generation == loadGeneration, !reloadPending else { return }
             markUnavailable(migration: error is SharedAttendance.StorageIssue)
             self.error = error.localizedDescription
         }
@@ -207,7 +217,11 @@ final class AttendanceModel {
     func clockIn() async {
         let now = Date.now
         await change {
-            try SharedAttendance.clockIn(at: now, requireGroup: false)
+            // The host already applies the committed snapshot. Only external
+            // intents need a Darwin notification to wake the host.
+            let result = try SharedAttendance.store(requireGroup: false).recordClockIn(at: now)
+            if result.changed { SharedAttendance.refreshWidgets() }
+            return result
         } apply: { changed in
             let time = changed ? WorkTime.date(WorkTime.milliseconds(now)) : nil
             if let time {
@@ -396,7 +410,7 @@ final class AttendanceModel {
         copyTask?.cancel()
         loadGeneration += 1
         defer { finishWork() }
-        let current = log
+        let current = snapshot
         do {
             let (changed, update) = try await Task.detached {
                 let result = try operation()
@@ -407,7 +421,7 @@ final class AttendanceModel {
             route = SharedAttendance.route
             migrationFailed = false
             apply(changed)
-            refreshEmergencyCopy()
+            if !reloadPending { refreshEmergencyCopy() }
             return true
         } catch {
             if let failure = error as? ReloadAfterRestoreError {

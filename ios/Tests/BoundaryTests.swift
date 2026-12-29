@@ -107,4 +107,38 @@ final class BoundaryTests: XCTestCase {
         XCTAssertTrue(report.days.allSatisfy { $0.key == String(format: "1582-10-%02d", $0.number) })
         XCTAssertEqual(report.csvRows, ["1582-10-31,1,0"])
     }
+
+    func testValidationUsesActualBeijingDayBoundaries() throws {
+        for key in ["1991-04-14", "1991-09-15", "2024-02-29", "2025-12-31"] {
+            let start = try XCTUnwrap(WorkTime.start(key))
+            let next = try XCTUnwrap(WorkTime.calendar.date(byAdding: .day, value: 1, to: start))
+            let lower = WorkTime.milliseconds(start)
+            let upper = WorkTime.milliseconds(next)
+            func decode(_ time: Int64) throws -> AttendanceLog {
+                try AttendanceLog(data: Data(#"{"\#(key)":{"entries":[\#(time)],"checked":true}}"#.utf8))
+            }
+            XCTAssertThrowsError(try decode(lower - 1))
+            XCTAssertEqual(try decode(lower).timestamps(on: key), [lower])
+            XCTAssertEqual(try decode(upper - 1).timestamps(on: key), [upper - 1])
+            XCTAssertThrowsError(try decode(upper))
+            let raw = try decode(lower).encoded()
+            XCTAssertTrue(String(decoding: raw, as: UTF8.self).contains(#""checked":true"#))
+        }
+    }
+
+    func testIncrementalHistoryMatchesFullRebuildAfterReplacementAndDeletion() throws {
+        let first = try AttendanceLog(data: Data(#"{"2025-12-30":{"entries":"2025-12-30T08:00:00+08:00"},"2025-12-31":{"entries":"2025-12-31T08:00:00+08:00"},"2026-01-01":{"entries":"2026-01-01T09:00:00+08:00"}}"#.utf8))
+        let next = try AttendanceLog(data: Data(#"{"2025-12-30":{"entries":[]},"2025-12-31":{"entries":"2025-12-31T20:00:00+08:00"},"2026-01-01":{"entries":"2026-01-01T09:00:00+08:00"},"2026-02-01":{"entries":"2026-02-01T10:00:00+08:00"}}"#.utf8))
+        let history = AttendanceHistory(log: next, reusing: AttendanceHistory(log: first))
+        let rebuilt = AttendanceHistory(log: next)
+        XCTAssertEqual(history.months.map(\.days), rebuilt.months.map(\.days))
+        XCTAssertNil(history.summaries["2025-12-30"])
+        XCTAssertEqual(history.summaries["2025-12-31"]?.periods.first?.id, .evening)
+        for query in ["12月31日", "2026-01", "星期 四", "12-30", "周日"] {
+            XCTAssertEqual(history.search(query).map(\.days), rebuilt.search(query).map(\.days))
+        }
+        let restored = AttendanceHistory(log: first, reusing: history)
+        XCTAssertEqual(restored.dayCount, 3)
+        XCTAssertEqual(restored.summaries["2025-12-31"]?.periods.first?.id, .morning)
+    }
 }

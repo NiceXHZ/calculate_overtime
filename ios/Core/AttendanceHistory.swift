@@ -55,21 +55,28 @@ struct AttendanceHistory: Sendable {
         }
 
         fileprivate func matches(_ query: String) -> Bool {
-            searchLabels.contains { $0.contains(query) }
+            searchLabels.contains { $0.range(of: query, options: .literal) != nil }
         }
     }
 
+    private let source: AttendanceLog
     let months: [Month]
     let dayCount: Int
     let summaries: [String: DaySummary]
 
-    init(log: AttendanceLog) {
+    init(log: AttendanceLog, reusing previous: Self? = nil) {
+        source = log
         let recordedDays = log.dates.reversed().filter { log.entryCount(on: $0) > 0 }
         let grouped = Dictionary(grouping: recordedDays) { String($0.prefix(7)) }
         months = grouped.keys.sorted(by: >).map { Month(id: $0, days: grouped[$0, default: []]) }
         dayCount = recordedDays.count
-        summaries = Dictionary(uniqueKeysWithValues: recordedDays.map {
-            ($0, DaySummary(key: $0, timestamps: log.timestamps(on: $0)))
+        summaries = Dictionary(uniqueKeysWithValues: recordedDays.map { key in
+            let times = log.timestamps(on: key)
+            if let previous, previous.source.timestamps(on: key) == times,
+               let cached = previous.summaries[key] {
+                return (key, cached)
+            }
+            return (key, DaySummary(key: key, timestamps: times))
         })
     }
 

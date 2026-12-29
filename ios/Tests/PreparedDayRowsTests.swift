@@ -31,4 +31,13 @@ final class PreparedDayRowsTests: XCTestCase {
             XCTAssertEqual(rows?.sections.flatMap(\.rows).count, times.isEmpty ? 0 : 1)
         }
     }
+
+    func testDetailCancellationStopsBeforeFormattingRemainingRows() {
+        var checked = 0
+        XCTAssertThrowsError(try DayDetailRows(timestamps: Array(0..<10_000)) {
+            checked += 1
+            if checked == 5 { throw CancellationError() }
+        }) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(checked, 5)
+    }
 }

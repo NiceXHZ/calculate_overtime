@@ -12,11 +12,15 @@ struct PreparedDayRows: Sendable {
     private let rows: DayDetailRows
 
     init(_ input: Input) {
+        self.init(input, checkCancellation: {})
+    }
+
+    private init(_ input: Input, checkCancellation: () throws -> Void) rethrows {
         self.input = input
         let times = input.timestamps
         switch input.mode {
         case .detail:
-            rows = DayDetailRows(timestamps: times)
+            rows = try DayDetailRows(timestamps: times, checkCancellation: checkCancellation)
         case .preview:
             // The log is sorted. Include the entire oldest visible run before formatting.
             var start = times.endIndex
@@ -33,7 +37,15 @@ struct PreparedDayRows: Sendable {
         input == current ? rows : nil
     }
 
-    static func prepare(_ input: Input) async -> Self {
-        await Task.detached(priority: .userInitiated) { Self(input) }.value
+    static func prepare(_ input: Input) async -> Self? {
+        guard !Task.isCancelled else { return nil }
+        let worker = Task.detached(priority: .userInitiated) {
+            try Self(input, checkCancellation: { try Task.checkCancellation() })
+        }
+        return await withTaskCancellationHandler {
+            try? await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 }

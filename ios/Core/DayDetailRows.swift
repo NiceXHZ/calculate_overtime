@@ -21,10 +21,15 @@ struct DayDetailRows: Sendable {
 
     // The attendance log supplies timestamps in ascending order.
     init(timestamps: [Int64]) {
+        self.init(timestamps: timestamps, checkCancellation: {})
+    }
+
+    init(timestamps: [Int64], checkCancellation: () throws -> Void) rethrows {
         punchCount = timestamps.count
         var byPeriod: [PunchPeriod: [Row]] = [:]
         var index = 0
         while index < timestamps.count {
+            try checkCancellation()
             let timestamp = timestamps[index]
             let time = WorkTime.date(timestamp)
             let period = PunchPeriod(time: time)

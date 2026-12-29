@@ -100,8 +100,8 @@ private enum JSONValue: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() { self = .null }
-        else if let value = try? container.decode(Bool.self) { self = .bool(value) }
         else if let value = try? container.decode(Int64.self) { self = .integer(value) }
+        else if let value = try? container.decode(Bool.self) { self = .bool(value) }
         else if let value = try? container.decode(UInt64.self) { self = .unsigned(value) }
         else if let value = try? container.decode(Double.self) { self = .number(value) }
         else if let value = try? container.decode(String.self) { self = .string(value) }
@@ -175,9 +175,15 @@ struct AttendanceLog: Equatable, Sendable {
 
         var relocated: [String: [Int64]] = [:]
         for (key, var fields) in raw {
-            guard let start = WorkTime.start(key), let entries = fields.removeValue(forKey: "entries") else {
+            guard let start = WorkTime.start(key),
+                  let interval = WorkTime.calendar.dateInterval(of: .day, for: start),
+                  let entries = fields.removeValue(forKey: "entries") else {
                 throw AttendanceError.invalidBackup
             }
+            // Validate against Beijing midnight boundaries once per day, including
+            // historical DST changes. The upper bound belongs to the next day.
+            let lower = WorkTime.milliseconds(interval.start)
+            let upper = WorkTime.milliseconds(interval.end)
             let values: [JSONValue]
             if case .array(let array) = entries { values = array } else { values = [entries] }
             let times = try values.compactMap { value -> Int64? in
@@ -194,14 +200,10 @@ struct AttendanceLog: Equatable, Sendable {
                     milliseconds = WorkTime.milliseconds(date)
                 default: throw AttendanceError.invalidBackup
                 }
-                let date = WorkTime.date(milliseconds)
-                guard WorkTime.calendar.component(.era, from: date) == 1 else {
-                    throw AttendanceError.invalidBackup
-                }
-                let actualDay = WorkTime.day(date)
-                if actualDay == key { return milliseconds }
-                if repairRoundedMidnight, actualDay.utf8.count == 10, case .integer = value,
-                   date == WorkTime.calendar.date(byAdding: .day, value: 1, to: start) {
+                if lower <= milliseconds && milliseconds < upper { return milliseconds }
+                if repairRoundedMidnight, case .integer = value, milliseconds == upper {
+                    let actualDay = WorkTime.day(interval.end)
+                    guard actualDay.utf8.count == 10 else { throw AttendanceError.invalidBackup }
                     // 早期 iOS 版本可能把当天最后一个带小数的时间进位到午夜。
                     relocated[actualDay, default: []].append(milliseconds)
                     return nil
