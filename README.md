@@ -12,7 +12,7 @@
 
 ### 使用 iOS 或 Android App
 
-- **iOS**　[下载 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.5.0)。首次使用 AltStore Classic 安装需要一台 Mac 或 Windows 电脑。
+- **iOS**　[下载 IPA](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.6.1)。首次使用 AltStore Classic 安装需要一台 Mac 或 Windows 电脑。
 - **Android**　[下载 APK](https://github.com/NiceXHZ/calculate_overtime/releases/tag/v0.4.2)。可在手机上直接安装，不确定选哪个安装包时下载通用版 `universal`。
 
 安装后，在「设置 → 计算」确认工作日下班时间。上下班时各在「今天」点一次「记录打卡」，当天的记录就会自动计入月报。

@@ -1,6 +1,6 @@
 # iOS App 安装与使用
 
-[下载 1.5.0 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.5.0) · [更新记录](CHANGELOG.md) · [返回项目首页](../README.md)
+[下载 1.6.1 正式版](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.6.1) · [更新记录](CHANGELOG.md) · [返回项目首页](../README.md)
 
 在 iPhone 上打卡、补录和查看月报。记录保存在手机上，日常使用无需连接电脑或导入文件。
 
@@ -28,7 +28,7 @@
 
 ## 安装加班统计工具
 
-1. 用 iPhone 打开[正式版发布页](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.5.0)，展开 **Assets**，下载 [overtime-tracker-1.5.0.ipa](https://github.com/NiceXHZ/calculate_overtime/releases/download/ios-v1.5.0/overtime-tracker-1.5.0.ipa)。可在「文件」App 的下载目录找到它。
+1. 用 iPhone 打开[正式版发布页](https://github.com/NiceXHZ/calculate_overtime/releases/tag/ios-v1.6.1)，展开 **Assets**，下载 [overtime-tracker-1.6.1.ipa](https://github.com/NiceXHZ/calculate_overtime/releases/download/ios-v1.6.1/overtime-tracker-1.6.1.ipa)。可在「文件」App 的下载目录找到它。
 2. 打开 AltStore 的「My Apps」，点左上角「＋」，选择刚下载的 IPA。
 3. 如果出现扩展选项，选择 **Keep App Extensions**，保留主屏幕小组件。等安装进度完成，在主屏幕打开「加班统计工具」。
 4. 进入 App 的「设置 → 计算」，确认工作日下班时间。默认是 17:30。在「本机存储」查看存储状态，需要使用小组件时请确认显示「共享存储正常」。
@@ -52,7 +52,7 @@
 
 在「设置 → 备份与恢复」查看「本机应急副本」和「上次核对成功」。主 App 打开、回到前台、收到记录变化或完成修改后，会把完整记录保存为 `overtime_log.json`（1.5.0 中为 `attendance.json`）。小组件打卡后，建议再打开一次主 App 并确认核对时间。系统可能暂停后台更新。
 
-**1.5.1 测试版升级说明**　首次核对时，新副本与旧文件逐字节一致才会清理旧文件。若旧文件不同，App 会保留并提示。若已有的 `overtime_log.json` 与主记录不同，App 会暂停覆盖。请先把需要保留的文件分别移到 App 文件夹之外，按需导入合并，再点「重新检查应急副本」。
+**旧版应急副本迁移**　首次核对时，新副本与旧文件逐字节一致才会清理旧文件。若旧文件不同，App 会保留并提示。若已有的 `overtime_log.json` 与主记录不同，App 会暂停覆盖。请先把需要保留的文件分别移到 App 文件夹之外，按需导入合并，再点「重新检查应急副本」。
 
 - **已核对**　表示上次检查时文件与主记录一致。文件被移走或修改后，可点「重新检查应急副本」。检查会按主记录重建文件，不会自动导入外部改动。要保留手动编辑的内容，请先在其他文件夹保存一份，再明确选择「导入 JSON 备份」。
 - **已保留旧副本**　切换存储后，如果新记录与旧副本不同，App 会暂停覆盖。先将旧文件移到本 App 文件夹之外，按需导入合并，再点「重新检查应急副本」。
