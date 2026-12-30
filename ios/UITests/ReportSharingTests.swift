@@ -126,6 +126,56 @@ extension ReportSharingTests {
     }
 
     @MainActor
+    func testMonthControlsAfterDismissingRecordAndSwitchingTabs() throws {
+        let app = XCUIApplication()
+        app.launchArguments.append("-TracePunchAppearance")
+        app.launch()
+        let tabs = app.tabBars.firstMatch
+        let previous = app.buttons["上个月"]
+        let next = app.buttons["下个月"]
+        tabs.buttons["统计"].tap()
+        XCTAssertTrue(previous.waitForExistence(timeout: 10))
+        let initial = previous.frame
+        for outside in [true, false] {
+            tabs.buttons["记录"].tap()
+            let row = app.buttons.matching(identifier: "day-record-row").firstMatch
+            try XCTSkipUnless(row.waitForExistence(timeout: 5), "Requires a simulator with sample punches")
+            row.tap()
+            let detail = app.buttons["day-detail-add"]
+            XCTAssertTrue(detail.waitForExistence(timeout: 5))
+            if outside {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+            } else {
+                app.buttons["关闭"].firstMatch.tap()
+            }
+            tabs.buttons["统计"].tap()
+            XCTAssertTrue(previous.waitForExistence(timeout: 5))
+            XCTAssertTrue(previous.isHittable && next.isHittable)
+            XCTAssertEqual(previous.frame, initial)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = outside ? "statistics-after-outside" : "statistics-after-close"
+            shot.lifetime = .keepAlways
+            add(shot)
+            previous.tap()
+            XCTAssertTrue(app.buttons["回到本月"].waitForExistence(timeout: 5))
+            next.tap()
+            XCTAssertTrue(app.buttons["回到本月"].waitForNonExistence(timeout: 5))
+        }
+        tabs.buttons["记录"].tap()
+        let menu = app.buttons["records-month-menu"]
+        if menu.waitForExistence(timeout: 2) {
+            XCTAssertTrue(menu.isHittable)
+            let older = app.buttons["上一个有记录的月份"]
+            let newer = app.buttons["下一个有记录的月份"]
+            let first = older.isEnabled ? older : newer
+            let second = older.isEnabled ? newer : older
+            first.tap()
+            XCTAssertTrue(second.isEnabled)
+            second.tap()
+        }
+    }
+
+    @MainActor
     func testRecordDeletionUsesStableConfirmation() {
         let app = XCUIApplication()
         app.launch()

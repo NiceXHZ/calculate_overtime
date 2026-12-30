@@ -134,7 +134,7 @@ struct StatisticsView: View {
         }
         .foregroundStyle(AttendanceStyle.ink)
         .padding(.vertical, 2)
-        .glassEffect(.regular, in: .capsule)
+        .background { MonthSelectorGlass().allowsHitTesting(false) }
     }
 
     private func monthButton(_ label: String, symbol: String, delta: Int) -> some View {

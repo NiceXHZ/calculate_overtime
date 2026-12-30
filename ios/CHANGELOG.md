@@ -2,6 +2,10 @@
 
 [安装与升级](README.md) · [全部发布包](https://github.com/NiceXHZ/calculate_overtime/releases) · [历史版本详细记录](https://github.com/NiceXHZ/calculate_overtime/blob/ios-v1.4.18/ios/CHANGELOG.md)
 
+## 1.6.0（build 47，尚未正式发布）
+
+- 记录与统计页的月份选择器共用独立的原生玻璃背景，隔离关闭打卡明细后快速切换页面时的调暗状态。
+
 ## 1.6.0（build 46，尚未正式发布）
 
 - 首页复用玻璃按钮的布局测量结果，保留独立着色容器，减少无关更新。

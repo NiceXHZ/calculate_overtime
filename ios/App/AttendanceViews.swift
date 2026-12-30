@@ -521,7 +521,7 @@ struct RecordsView: View {
                     .padding(.horizontal, 8)
                 }
                 .padding(.vertical, 2)
-                .glassEffect(.regular, in: .capsule)
+                .background { MonthSelectorGlass().allowsHitTesting(false) }
             } else {
                 Label(monthTitle(month.id), systemImage: "calendar")
                     .font(.attendanceNumber(.headline, weight: .semibold))

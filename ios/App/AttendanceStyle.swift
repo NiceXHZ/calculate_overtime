@@ -112,6 +112,32 @@ struct AttendancePanel: View {
     }
 }
 
+// The glass persists independently of the changing label, arrows and menu. Keep
+// the tint override on this background only, as on the home punch controls.
+struct MonthSelectorGlass: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIVisualEffectView {
+        let view = UIVisualEffectView(effect: nil)
+        view.tintAdjustmentMode = .normal
+        view.cornerConfiguration = .capsule()
+        view.effect = UIGlassEffect(style: .regular)
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        #if DEBUG
+        if PunchAppearanceProbe.tracing {
+            let probe = PunchAppearanceProbe.ProbeView(frame: view.contentView.bounds)
+            probe.name = "month-selector"
+            probe.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.contentView.addSubview(probe)
+        }
+        #endif
+        return view
+    }
+
+    func updateUIView(_ view: UIVisualEffectView, context: Context) {
+        // Retain the native effect across tab, report and selection updates.
+    }
+}
+
 struct AttendanceDivider: View {
     var body: some View {
         let separator = Color(uiColor: .separator)
