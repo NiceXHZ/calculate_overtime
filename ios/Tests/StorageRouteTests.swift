@@ -24,7 +24,7 @@ final class StorageRouteTests: XCTestCase {
         try shared.add(time.addingTimeInterval(60))
         try local.migrateRecords(into: shared)
         XCTAssertFalse(shared.widgetEnabled(for: widget))
-        try shared.enableWidget(for: host)
+        XCTAssertTrue(try shared.enableWidget(for: host))
         XCTAssertTrue(shared.widgetEnabled(for: widget))
         XCTAssertEqual(try shared.recordFromWidget(at: time.addingTimeInterval(120)), .recorded)
         XCTAssertEqual(try shared.load().entryCount(on: "2026-01-01"), 3)

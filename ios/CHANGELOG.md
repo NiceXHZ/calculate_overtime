@@ -2,6 +2,11 @@
 
 [安装与升级](README.md) · [全部发布包](https://github.com/NiceXHZ/calculate_overtime/releases) · [历史版本详细记录](https://github.com/NiceXHZ/calculate_overtime/blob/ios-v1.4.18/ios/CHANGELOG.md)
 
+## 1.6.1（build 48，尚未正式发布）
+
+- 沿用 build 47 的界面与功能，供复测页面滚动和关闭打卡明细后的月份选择器显示。
+- 补充重新签名后首次启用小组件共享存储的测试断言。
+
 ## 1.6.0（build 47，尚未正式发布）
 
 - 记录与统计页的月份选择器共用独立的原生玻璃背景，隔离关闭打卡明细后快速切换页面时的调暗状态。
