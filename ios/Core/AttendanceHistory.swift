@@ -13,7 +13,13 @@ struct AttendanceHistory: Sendable {
             let count: Int
         }
 
-        let dateLabel: String
+        let monthDay: String
+        let weekdayLabel: String
+        private let weekend: Bool
+        var dateLabel: String { weekdayLabel.isEmpty ? monthDay : "\(monthDay) \(weekdayLabel)" }
+
+        func isRestDay(holiday: Bool?) -> Bool { holiday ?? weekend }
+
         let count: Int
         let periods: [PeriodSummary]
         private let searchLabels: [String]
@@ -27,11 +33,15 @@ struct AttendanceHistory: Sendable {
                 let padded = String(format: "%02d月%02d日", month, day)
                 let natural = "\(month)月\(day)日"
                 let year = "\(parts.year ?? 0)年"
-                dateLabel = "\(padded) 周\(week)"
+                monthDay = padded
+                weekdayLabel = "周\(week)"
+                weekend = parts.weekday == 1 || parts.weekday == 7
                 searchLabels = [key, "\(year)\(padded)星期\(week)", "\(year)\(natural)星期\(week)",
                                 "\(year)\(padded)周\(week)", "\(year)\(natural)周\(week)"]
             } else {
-                dateLabel = key
+                monthDay = key
+                weekdayLabel = ""
+                weekend = false
                 searchLabels = [key]
             }
             count = timestamps.count

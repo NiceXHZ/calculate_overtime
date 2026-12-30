@@ -13,10 +13,13 @@ struct TodayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 40
     @State private var timeline: PreparedDayRows?
+    @State private var showBusy = false
 
     var body: some View {
         let day = WorkTime.day(today)
+        let off = holidays[day] ?? [1, 7].contains(WorkTime.calendar.component(.weekday, from: today))
         let input = PreparedDayRows.Input(day: day, timestamps: log.timestamps(on: day), mode: .preview)
         let count = input.timestamps.count
         let latest = input.timestamps.last
@@ -27,12 +30,11 @@ struct TodayView: View {
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                AttendanceHeading(title: "今日", accent: "打卡", detail: attendanceDate(today, template: "MMMMdEEEE"),
-                                  kicker: "ATTENDANCE")
+                AttendanceHeading(title: "今日", accent: "打卡", kicker: "ATTENDANCE")
                 layout {
                     VStack(alignment: .leading, spacing: 16) {
-                        punchCard(latest: latest)
-                        dayOverview(day, count: count)
+                        punchCard(latest: latest, off: off)
+                        dayOverview(day, count: count, off: off)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     todayTimeline(count: count, preview: preparedTimeline)
@@ -52,45 +54,66 @@ struct TodayView: View {
         }
     }
 
-    private func punchCard(latest: Int64?) -> some View {
+    private func punchCard(latest: Int64?, off: Bool) -> some View {
         AttendanceCard(highlighted: true) {
             VStack(alignment: .leading, spacing: 14) {
-                Label("最近打卡", systemImage: "clock")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AttendanceStyle.muted)
-                if let latest {
-                    Text(WorkTime.time(WorkTime.date(latest)))
-                        .font(.attendanceNumber(.largeTitle, weight: .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(AttendanceStyle.tint)
-                        .contentTransition(.numericText())
-                } else {
-                    Text("今天还没有打卡")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(AttendanceStyle.ink)
+                let header = textSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                header {
+                    Label("最近打卡", systemImage: "clock")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(attendanceDate(today, template: "MMMMdEEEE"))
+                        .font(.footnote)
+                    Text(off ? "休息日" : "工作日")
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(AttendanceStyle.surface.opacity(0.68), in: Capsule())
+                        .overlay { Capsule().strokeBorder(AttendanceStyle.edge, lineWidth: 0.75) }
                 }
+                .foregroundStyle(AttendanceStyle.muted)
+                Group {
+                    if let latest {
+                        Text(WorkTime.time(WorkTime.date(latest)))
+                            .font(.system(size: clockSize, weight: .bold, design: .rounded).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .foregroundStyle(AttendanceStyle.tint)
+                            .contentTransition(.numericText())
+                    } else {
+                        Text("今天还没有打卡")
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(AttendanceStyle.ink)
+                    }
+                }
+                .frame(minHeight: clockSize * 1.25, alignment: .leading)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: latest)
                 GlassEffectContainer(spacing: 6) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) {
-                            clockButton
-                            addButton
-                        }
-                        VStack(spacing: 8) {
-                            clockButton
-                            addButton
-                        }
+                    PunchActionsLayout {
+                        clockButton
+                            .glassEffectTransition(.identity)
+                        addButton
+                            .glassEffectTransition(.identity)
                     }
                 }
                 .padding(.top, 4)
+                // Block input immediately, but avoid flashing both glass buttons for a short write.
+                .allowsHitTesting(!working)
+                .disabled(!loaded || (working && showBusy))
+                .task(id: working) {
+                    showBusy = false
+                    guard working else { return }
+                    do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                    showBusy = true
+                }
             }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: latest)
         }
     }
 
-    private func dayOverview(_ day: String, count: Int) -> some View {
+    private func dayOverview(_ day: String, count: Int, off: Bool) -> some View {
         let holiday = holidays[day]
-        let off = holiday ?? [1, 7].contains(WorkTime.calendar.component(.weekday, from: today))
         let cutoffTime = WorkTime.timeOfDay(minutes: cutoff)
         let seconds = log.overtime(on: day, cutoff: cutoff, holiday: holiday)
         let overtime = WorkTime.duration(seconds)
@@ -133,7 +156,9 @@ struct TodayView: View {
     }
 
     private var clockButton: some View {
-        Button(action: clockIn) {
+        Button {
+            if loaded && !working { clockIn() }
+        } label: {
             Label("记录打卡", systemImage: "checkmark")
                 .font(.body.weight(.semibold))
                 .padding(.horizontal, 4)
@@ -143,12 +168,13 @@ struct TodayView: View {
         }
         .buttonStyle(.glassProminent)
         .tint(AttendanceStyle.controlFill)
-        .disabled(working || !loaded)
         .accessibilityHint("记录当前北京时间")
     }
 
     private var addButton: some View {
-        Button(action: add) {
+        Button {
+            if loaded && !working { add() }
+        } label: {
             Label("补录", systemImage: "plus")
                 .font(.body.weight(.semibold))
                 .padding(.horizontal, 4)
@@ -156,7 +182,6 @@ struct TodayView: View {
                 .foregroundStyle(AttendanceStyle.ink)
         }
         .buttonStyle(.glass)
-        .disabled(working || !loaded)
     }
 
     private func todayTimeline(count: Int, preview: DayDetailRows?) -> some View {
@@ -189,8 +214,11 @@ struct TodayView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(AttendanceStyle.muted)
                         }
-                        ForEach(preview.sections.reversed()) { section in
-                            timelineGroup(section)
+                        VStack(spacing: 0) {
+                            ForEach(preview.sections.reversed()) { section in
+                                timelineGroup(section, newest: preview.sections.last?.rows.last?.id,
+                                              oldest: preview.sections.first?.rows.first?.id)
+                            }
                         }
                     } else {
                         ProgressView()
@@ -204,8 +232,9 @@ struct TodayView: View {
         }
     }
 
-    private func timelineGroup(_ group: DayDetailRows.Section) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func timelineGroup(_ group: DayDetailRows.Section, newest: Int64?, oldest: Int64?) -> some View {
+        let first = group.rows.last?.id == newest
+        return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(group.id.rawValue)
                     .font(.body.weight(.semibold))
@@ -216,7 +245,12 @@ struct TodayView: View {
                     .font(.attendanceNumber(.subheadline, weight: .medium))
                     .foregroundStyle(AttendanceStyle.muted)
             }
-            .padding(.horizontal, 4)
+            .padding(.leading, 24)
+            .padding(.top, first ? 0 : 14)
+            .padding(.bottom, 6)
+            .overlay(alignment: .leading) {
+                if !first { timelineLine }
+            }
 
             ForEach(group.rows.reversed()) { row in
                 HStack {
@@ -229,13 +263,61 @@ struct TodayView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-                .padding(.horizontal, 14)
-                .background(AttendanceStyle.soft.opacity(0.52), in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 12)
+                .background(AttendanceStyle.soft.opacity(0.43), in: RoundedRectangle(cornerRadius: 14))
+                .padding(.leading, 24)
+                .padding(.vertical, 4)
+                .overlay(alignment: .leading) {
+                    let latest = row.id == newest
+                    VStack(spacing: 0) {
+                        timelineLine.opacity(latest ? 0 : 1)
+                        timelineLine.opacity(row.id == oldest ? 0 : 1)
+                    }
+                    .overlay {
+                        Circle()
+                            .fill(latest ? AttendanceStyle.tint : AttendanceStyle.line)
+                            .frame(width: latest ? 10 : 8, height: latest ? 10 : 8)
+                            .background {
+                                if latest { Circle().fill(AttendanceStyle.tint.opacity(0.13)).padding(-4) }
+                            }
+                    }
+                    .accessibilityHidden(true)
+                }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(group.id.rawValue) \(row.label)，\(row.count) 次")
                 .accessibilityIdentifier("today-punch-time")
             }
         }
+    }
+
+    private var timelineLine: some View {
+        Rectangle().fill(AttendanceStyle.line).frame(width: 1).frame(width: 12)
+            .accessibilityHidden(true)
+    }
+}
+
+// Keep one pair of glass controls mounted when the tab is measured again after a sheet.
+private struct PunchActionsLayout: Layout {
+    private func stack(width: CGFloat?, subviews: Subviews) -> AnyLayout {
+        let row = HStackLayout(spacing: 10)
+        var cache = row.makeCache(subviews: subviews)
+        let ideal = row.sizeThatFits(proposal: .unspecified, subviews: subviews, cache: &cache)
+        if let width, width < ideal.width {
+            return AnyLayout(VStackLayout(spacing: 8))
+        }
+        return AnyLayout(row)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let layout = stack(width: proposal.width, subviews: subviews)
+        var stackCache = layout.makeCache(subviews: subviews)
+        return layout.sizeThatFits(proposal: proposal, subviews: subviews, cache: &stackCache)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let layout = stack(width: bounds.width, subviews: subviews)
+        var stackCache = layout.makeCache(subviews: subviews)
+        layout.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &stackCache)
     }
 }
 
@@ -258,6 +340,7 @@ private struct PunchClockText: View {
 struct RecordsView: View {
     let today: Date
     let history: AttendanceHistory
+    let holidays: [String: Bool]
     let details: (String) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
@@ -300,7 +383,7 @@ struct RecordsView: View {
         .navigationTitle("记录")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, isPresented: $searchPresented, prompt: "搜索所有月份的日期或星期")
-        .attendanceFeedback(.selection, trigger: searchPresented)
+        .attendanceFeedback(trigger: searchPresented) { _, opening in opening ? .selection : nil }
     }
 
     private func searchResults(_ search: String) -> some View {
@@ -465,11 +548,22 @@ struct RecordsView: View {
                         .font(.attendanceNumber(.title3, weight: .bold))
                         .foregroundStyle(AttendanceStyle.tint)
                         .padding(8)
-                        .background(AttendanceStyle.soft, in: RoundedRectangle(cornerRadius: 11))
+                        .background(AttendanceStyle.soft.gradient, in: RoundedRectangle(cornerRadius: 11))
                         .accessibilityHidden(true)
-                    Text(date)
-                        .font(.attendanceNumber(.subheadline, weight: .semibold))
-                        .foregroundStyle(AttendanceStyle.ink)
+                    HStack(spacing: 6) {
+                        Text(summary.monthDay)
+                            .foregroundStyle(AttendanceStyle.ink)
+                        if !summary.weekdayLabel.isEmpty {
+                            let rest = summary.isRestDay(holiday: holidays[key])
+                            Text(summary.weekdayLabel)
+                                .foregroundStyle(rest ? AttendanceStyle.tint : AttendanceStyle.muted)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 3)
+                                .background(rest ? AttendanceStyle.soft : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                    .font(.attendanceNumber(.subheadline, weight: .semibold))
                     Spacer(minLength: 2)
                     Text("共 \(summary.count) 次")
                         .font(.attendanceNumber(.caption, weight: .medium))
@@ -483,7 +577,7 @@ struct RecordsView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(AttendanceStyle.surface.opacity(0.82), in: RoundedRectangle(cornerRadius: 18))
+            .background { AttendancePanel(radius: 18) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -541,12 +635,12 @@ private extension View {
 }
 
 struct DayDetail: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let key: String
     let timestamps: [Int64]
     let overtime: Int
     let working: Bool
+    let close: () -> Void
     let add: (Date) async -> Bool
     let remove: (Date) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
@@ -587,8 +681,7 @@ struct DayDetail: View {
                                 .foregroundStyle(AttendanceStyle.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(16)
-                                .background(AttendanceStyle.surface.opacity(0.72),
-                                            in: RoundedRectangle(cornerRadius: 16))
+                                .background { AttendancePanel(radius: 16) }
                         } else {
                             ForEach(rows?.sections ?? []) { section in
                                 periodHeader(section.id, count: section.punchCount)
@@ -632,7 +725,7 @@ struct DayDetail: View {
             .navigationTitle("打卡明细 · " + key)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("关闭", action: close) }
                 ToolbarItem(placement: .primaryAction) {
                     Button("补录", systemImage: "plus") {
                         pendingDelete = nil
@@ -684,12 +777,7 @@ struct DayDetail: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AttendanceStyle.surface.opacity(0.72),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(AttendanceStyle.line.opacity(0.35))
-        }
+        .background { AttendancePanel(radius: 16) }
         .accessibilityElement(children: .combine)
     }
 
@@ -917,7 +1005,7 @@ struct EntryEditor: View {
                     .frame(minHeight: 62)
                     .accessibilityIdentifier("entry-editor-date")
             }
-            Divider()
+            AttendanceDivider()
             Group {
                 if let lockedDay, let nextDay = WorkTime.calendar.date(byAdding: .day, value: 1, to: lockedDay) {
                     let latest = min(Date.now, nextDay.addingTimeInterval(-1))
@@ -937,7 +1025,7 @@ struct EntryEditor: View {
         .font(.title3)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(AttendanceStyle.surface, in: RoundedRectangle(cornerRadius: 20))
+        .background { AttendancePanel(radius: 20, editor: true) }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
         .onGeometryChange(for: CGFloat.self, of: { ceil($0.size.height) }) { height in

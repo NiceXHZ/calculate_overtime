@@ -3,28 +3,38 @@ import SwiftUI
 import UIKit
 
 enum AttendanceStyle {
-    static let tint = color(light: 0x236C52, dark: 0xA0DFBB)
+    static let tint = color(light: 0x20664E, dark: 0xA0DFBB)
     static let ink = color(light: 0x192E28, dark: 0xEDF6EF)
-    static let muted = color(light: 0x52685F, dark: 0xBDCDC2)
-    static let page = color(light: 0xDEE9E1, dark: 0x13211B)
-    static let pageShadow = color(light: 0xCFD9E2, dark: 0x18212D)
-    static let pageLight = color(light: 0xBFD8C6, dark: 0x284337)
-    static let rim = color(light: 0xFFFFFF, dark: 0x8FB39C)
+    static let muted = color(light: 0x495F56, dark: 0xBDCDC2)
+    static let page = color(light: 0xE8F2ED, dark: 0x101C1C)
+    static let pageShadow = color(light: 0xCCDDEB, dark: 0x121D2B)
+    static let pageLight = color(light: 0xB7DFCE, dark: 0x24483F)
+    static let pearl = color(light: 0xFBFDF9, dark: 0x1B3239)
+    static let shadow = color(light: 0x153D32, dark: 0x000000)
+    static let rim = color(light: 0xFFFFFF, dark: 0x9CBFC1)
     static let line = color(light: 0xB7CCC0, dark: 0x425C4E)
-    static let soft = color(light: 0xDAE9DF, dark: 0x2B493A)
-    static let surface = color(light: 0xEBF2ED, dark: 0x23352C)
-    static let heroTop = color(light: 0xC6E0CE, dark: 0x315440)
-    static let heroBottom = color(light: 0xE5EFE4, dark: 0x253C30)
+    static let soft = color(light: 0xDCEDE5, dark: 0x2B443D)
+    static let surface = color(light: 0xF3F9F6, dark: 0x233533)
+    static let heroTop = color(light: 0xCCE8D9, dark: 0x2B4C42)
+    static let heroBottom = color(light: 0xE7F3EF, dark: 0x203539)
     static let controlFill = color(light: 0xA8D5B9, dark: 0x9ACCB0)
     static let controlInk = color(light: 0x173C2C, dark: 0x142F23)
     static let danger = color(light: 0x9C4F49, dark: 0xE2AAA4)
     static let heat = [
         color(light: 0xEDF1ED, dark: 0x25392D), color(light: 0xD5E7DA, dark: 0x36583F),
-        color(light: 0xAFD1B9, dark: 0x4B7855), color(light: 0x6AAB87, dark: 0x72A67F),
+        color(light: 0xAFD1B9, dark: 0x416B4E), color(light: 0x6AAB87, dark: 0x72A67F),
         color(light: 0x267251, dark: 0xA7DCB3)
     ]
     static let heatDarkInk = Color(uiColor: UIColor(red: 0.07, green: 0.18, blue: 0.13, alpha: 1))
     static let heatDeepInk = color(light: 0xFFFFFF, dark: 0x133022)
+
+    static let edge = LinearGradient(colors: [rim.opacity(0.86), rim.opacity(0.32), line.opacity(0.42)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing)
+
+    static func heatFill(_ level: Int) -> LinearGradient {
+        let base = heat[level]
+        return LinearGradient(colors: [base, base.opacity(0.95)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
 
     private static func color(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
@@ -42,7 +52,7 @@ struct AttendanceBackdrop: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topTrailing) {
-                LinearGradient(colors: [AttendanceStyle.page, AttendanceStyle.pageShadow],
+                LinearGradient(colors: [AttendanceStyle.page, AttendanceStyle.pearl, AttendanceStyle.pageShadow],
                                startPoint: .topTrailing, endPoint: .bottomLeading)
                 if !reduceTransparency {
                     RadialGradient(colors: [AttendanceStyle.pageLight, AttendanceStyle.pageLight.opacity(0)],
@@ -74,11 +84,40 @@ struct AttendanceBackdrop: View {
 /// 弹层内的半透明装饰层。保留主页面的大圆环、渐变和实时渲染，
 /// 同时让系统 sheet 的 Liquid Glass 材质透出来。
 struct SheetBackdrop: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         AttendanceBackdrop()
-            .opacity(0.5)
+            .opacity(reduceTransparency ? 1 : scheme == .dark ? 0.40 : 0.35)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+// Lightweight fills for scrolling rows and controls inside sheets. No per-row blur.
+struct AttendancePanel: View {
+    let radius: CGFloat
+    var editor = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let alpha = editor ? 0.82 : scheme == .dark ? 0.70 : 0.64
+        shape.fill(AttendanceStyle.surface.opacity(reduceTransparency ? 1 : alpha))
+            .overlay { shape.strokeBorder(AttendanceStyle.edge, lineWidth: 0.75).opacity(0.62) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+struct AttendanceDivider: View {
+    var body: some View {
+        Divider().mask {
+            LinearGradient(colors: [.clear, .black, .black, .black, .clear],
+                           startPoint: .leading, endPoint: .trailing)
+        }
     }
 }
 
@@ -86,6 +125,7 @@ struct AttendanceCard<Content: View>: View {
     let highlighted: Bool
     let horizontalPadding: CGFloat
     let usesMaterial: Bool
+    @Environment(\.colorScheme) private var scheme
     let content: Content
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -99,20 +139,21 @@ struct AttendanceCard<Content: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 25, style: .continuous)
+        let dark = scheme == .dark
+        let translucent = usesMaterial && !reduceTransparency
         content
             .padding(.vertical, 16)
             .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 ZStack {
-                    if !reduceTransparency {
-                        shape.fill(AttendanceStyle.surface)
-                            .shadow(color: AttendanceStyle.ink.opacity(0.12), radius: 15, x: 0, y: 7)
-                            .opacity(usesMaterial ? 0.57 : 0.30)
+                    if translucent && !highlighted {
+                        shape.fill(.thinMaterial).opacity(dark ? 0.46 : 0.52)
                     }
                     if highlighted {
                         shape.fill(LinearGradient(colors: [AttendanceStyle.heroTop, AttendanceStyle.heroBottom],
                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .opacity(translucent ? (dark ? 0.88 : 0.82) : 1)
                             .overlay(alignment: .bottomTrailing) {
                                 if !reduceTransparency {
                                     AttendanceRings()
@@ -122,14 +163,18 @@ struct AttendanceCard<Content: View>: View {
                             }
                             .clipShape(shape)
                     } else {
-                        if usesMaterial && !reduceTransparency { shape.fill(.regularMaterial).opacity(0.40) }
-                        shape.fill(AttendanceStyle.surface.opacity(reduceTransparency ? 1 : usesMaterial ? 0.66 : 0.86))
+                        shape.fill(AttendanceStyle.surface.opacity(translucent ? (dark ? 0.60 : 0.48) : 1))
+                    }
+                    if !reduceTransparency {
+                        shape.fill(LinearGradient(colors: [AttendanceStyle.rim.opacity(dark ? 0.08 : 0.23), .clear],
+                                                  startPoint: .topLeading, endPoint: .center))
                     }
                 }
+                .shadow(color: AttendanceStyle.shadow.opacity(reduceTransparency ? 0 : dark ? 0.23 : 0.075),
+                        radius: 13, x: 0, y: 6)
             }
             .overlay {
-                shape.strokeBorder(LinearGradient(colors: [AttendanceStyle.rim.opacity(0.72), AttendanceStyle.line.opacity(0.72)],
-                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+                shape.strokeBorder(AttendanceStyle.edge).opacity(dark ? 0.48 : 1)
                     .allowsHitTesting(false)
             }
     }
@@ -203,7 +248,7 @@ struct AttendanceIcon: View {
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(AttendanceStyle.tint)
             .frame(width: 32, height: 32)
-            .background(AttendanceStyle.soft, in: RoundedRectangle(cornerRadius: 10))
+            .background(AttendanceStyle.soft.gradient, in: RoundedRectangle(cornerRadius: 10))
             .accessibilityHidden(true)
     }
 }

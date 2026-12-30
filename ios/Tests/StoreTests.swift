@@ -317,6 +317,13 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(AttendanceHistory(log: AttendanceLog()).defaultMonth(at: april))
         let summary = try XCTUnwrap(history.summaries["2026-04-10"])
         XCTAssertEqual(summary.dateLabel, "04月10日 周五")
+        XCTAssertEqual(summary.weekdayLabel, "周五")
+        XCTAssertFalse(summary.isRestDay(holiday: nil))
+        XCTAssertTrue(summary.isRestDay(holiday: true))
+        let saturday = try XCTUnwrap(history.summaries["2026-11-14"])
+        XCTAssertEqual(saturday.weekdayLabel, "周六")
+        XCTAssertTrue(saturday.isRestDay(holiday: nil))
+        XCTAssertFalse(saturday.isRestDay(holiday: false))
         for query in ["2026-04", "4月10日", "04月10日", "2026年4月10日", "星期五", "周五", "04月10日 周五"] {
             XCTAssertTrue(history.search(query).contains { $0.days.contains("2026-04-10") }, query)
         }

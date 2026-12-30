@@ -65,14 +65,16 @@ private struct AttendanceHome: View {
         }
         .task(id: model.undoTime) { await model.expireUndo() }
         .overlay(alignment: .top) {
-            if let notice = model.notice {
-                feedbackBanner(notice)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            ZStack {
+                if let notice = model.notice {
+                    feedbackBanner(notice)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 6)
+                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
             }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.notice)
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: model.notice)
         .attendanceFeedback(trigger: model.feedbackID) { _, _ in model.feedback }
         .attendanceFeedback(.selection, trigger: tab)
         .attendanceFeedback(.selection, trigger: noticeDismissals)
@@ -112,7 +114,8 @@ private struct AttendanceHome: View {
             Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
                 NavigationStack {
                     if model.loaded {
-                        RecordsView(today: today, history: model.history, details: { sheetRouter.present(.day($0)) })
+                        RecordsView(today: today, history: model.history, holidays: model.holidays,
+                                    details: { sheetRouter.present(.day($0)) })
                             .toolbar {
                                 Button("补录", systemImage: "plus") { sheetRouter.present(.editor(.now)) }
                                     .disabled(!model.loaded || model.working)
@@ -148,36 +151,94 @@ private struct AttendanceHome: View {
     }
 
     private var settings: some View {
-        Form {
-            Section("计算") {
-                DatePicker("工作日下班时间", selection: cutoffBinding, displayedComponents: .hourAndMinute)
-                    .environment(\.locale, .attendanceClock)
-                LabeledContent {
-                    Text("北京时间").foregroundStyle(AttendanceStyle.muted)
-                } label: {
-                    Label("打卡时区", systemImage: "globe.asia.australia")
+        ScrollView {
+            VStack(spacing: 16) {
+                SettingsGroup(title: "计算", symbol: "clock", color: AttendanceStyle.tint) {
+                    DatePicker("工作日下班时间", selection: cutoffBinding, displayedComponents: .hourAndMinute)
+                        .environment(\.locale, .attendanceClock)
+                    AttendanceDivider()
+                    LabeledContent {
+                        Text("北京时间").foregroundStyle(AttendanceStyle.muted)
+                    } label: {
+                        Label("打卡时区", systemImage: "globe.asia.australia")
+                    }
+                    AttendanceDivider()
+                    settingsLink("中国大陆节假日与调休", symbol: "calendar", color: .orange) {
+                        holidaySection
+                    }
+                    .accessibilityIdentifier("settings-holidays")
                 }
+                SettingsGroup(title: "体验", symbol: "slider.horizontal.3", color: .indigo) {
+                    LabeledContent {
+                        Picker("外观", selection: $appearance) {
+                            Text("跟随系统").tag("system")
+                            Text("浅色").tag("light")
+                            Text("深色").tag("dark")
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                    } label: {
+                        Label("外观", systemImage: "circle.lefthalf.filled")
+                    }
+                    AttendanceDivider()
+                    Toggle(isOn: $haptics) {
+                        Label("App 内触感反馈", systemImage: "waveform.path")
+                    }
+                }
+                storageSection
+                aboutSection
             }
-            Section("体验") {
-                Picker(selection: $appearance) {
-                    Text("跟随系统").tag("system")
-                    Text("浅色").tag("light")
-                    Text("深色").tag("dark")
-                } label: {
-                    Label("外观", systemImage: "circle.lefthalf.filled")
-                }
-                Toggle(isOn: $haptics) {
-                    Label("App 内触感反馈", systemImage: "waveform.path")
-                }
-            }
-            holidaySection
-            storageSection
-            backupSection
-            aboutSection
+            .attendancePage()
         }
-        .scrollContentBackground(.hidden)
         .background { AttendanceBackdrop() }
         .navigationTitle("设置")
+        .attendanceFeedback(.selection, trigger: appearance)
+        .attendanceFeedback(trigger: confirmContainerSwitch) { _, showing in showing ? .warning : nil }
+    }
+
+    private func settingsLink<Detail: View>(_ title: String, symbol: String, color: Color,
+                                            @ViewBuilder detail: @escaping () -> Detail) -> some View {
+        NavigationLink {
+            List {
+                detail()
+                    .listRowBackground(AttendanceStyle.surface.opacity(0.86))
+            }
+            .scrollContentBackground(.hidden)
+            .background { AttendanceBackdrop() }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+        } label: {
+            HStack(spacing: 10) {
+                SettingsIcon(symbol: symbol, color: color)
+                Text(title).foregroundStyle(AttendanceStyle.ink)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AttendanceStyle.muted)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var copyIndicator: Color {
+        switch model.copyStatus {
+        case .current: AttendanceStyle.tint
+        case .checking: .blue
+        case .failed: AttendanceStyle.danger
+        case .protected, .paused, .legacyRetained: .orange
+        }
+    }
+
+    private var copySummary: some View {
+        LabeledContent("本机应急副本") {
+            HStack(spacing: 6) {
+                Circle().fill(copyIndicator).frame(width: 8, height: 8).accessibilityHidden(true)
+                Text(model.copyStatus.rawValue)
+            }
+        }
     }
 
     private var holidaySection: some View {
@@ -205,11 +266,10 @@ private struct AttendanceHome: View {
             }
             .disabled(model.checkingHolidays)
             .accessibilityIdentifier("update-holidays")
+            .attendanceFeedback(trigger: model.holidayCheck) { _, check in check == .manual ? .selection : nil }
             if let message = model.holidayMessage {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
             }
-        } header: {
-            Text("中国大陆节假日与调休")
         } footer: {
             Text("启动时优先使用本地安排，每 7 天自动检查一次。手动更新会立即检查所有年份，失败时保留原数据。")
         }
@@ -219,14 +279,28 @@ private struct AttendanceHome: View {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
-        return Section {
-            LabeledContent("加班统计工具", value: "\(version) (\(build))")
+        return SettingsGroup(title: "关于", symbol: "info.circle", color: .blue) {
+            HStack(spacing: 14) {
+                SettingsAppIcon()
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("加班统计工具").font(.headline)
+                    Text("\(version) (\(build))")
+                        .font(.attendanceNumber(.subheadline))
+                        .foregroundStyle(AttendanceStyle.muted)
+                }
+            }
+            .padding(.vertical, 6)
+            AttendanceDivider()
             Link(destination: URL(string: "https://github.com/NiceXHZ")!) {
                 LabeledContent("作者", value: "NiceXHZ")
             }
-            Link("项目主页与使用说明", destination: URL(string: "https://github.com/NiceXHZ/calculate_overtime")!)
-            Link("反馈问题", destination: URL(string: "https://github.com/NiceXHZ/calculate_overtime/issues")!)
-            NavigationLink("开源许可与数据来源") {
+            .frame(minHeight: 44)
+            AttendanceDivider()
+            projectLink("项目主页与使用说明", url: "https://github.com/NiceXHZ/calculate_overtime")
+            AttendanceDivider()
+            projectLink("反馈问题", url: "https://github.com/NiceXHZ/calculate_overtime/issues")
+            AttendanceDivider()
+            NavigationLink {
                 List {
                     Link("项目许可证 · GPL-3.0", destination: URL(string: "https://github.com/NiceXHZ/calculate_overtime/blob/main/LICENSE")!)
                     Section("节假日与调休") {
@@ -246,11 +320,29 @@ private struct AttendanceHome: View {
                 }
                 .navigationTitle("开源许可与数据来源")
                 .navigationBarTitleDisplayMode(.inline)
+            } label: {
+                HStack {
+                    Text("开源许可与数据来源")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-        } header: {
-            Text("关于")
-        } footer: {
             Text("打卡记录保存在本机。更新节假日只下载公开日历，不上传打卡记录。")
+                .font(.footnote).foregroundStyle(AttendanceStyle.muted)
+        }
+    }
+
+    private func projectLink(_ title: String, url: String) -> some View {
+        Link(destination: URL(string: url)!) {
+            HStack {
+                Text(title)
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.caption).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
     }
 
@@ -307,6 +399,7 @@ private struct AttendanceHome: View {
                     confirmLatest = true
                 }
                 .accessibilityIdentifier("restore-latest")
+                .attendanceFeedback(trigger: confirmLatest) { _, showing in showing ? .warning : nil }
                 .confirmationDialog("恢复最近一次有效副本？", isPresented: $confirmLatest,
                                     titleVisibility: .visible) {
                     Button("用最近有效副本替换", role: .destructive) {
@@ -319,7 +412,7 @@ private struct AttendanceHome: View {
             } else {
                 Text("请先恢复共享存储连接或选择当前存储。")
             }
-            LabeledContent("本机应急副本", value: model.copyStatus.rawValue)
+            copySummary
             if model.copyStatus == .protected {
                 Text("请将已有的 overtime_log.json 和 attendance.json 移到本 App 文件夹之外，按需导入合并，再重新检查。")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -333,11 +426,10 @@ private struct AttendanceHome: View {
                 }
             }
             Button("重新检查应急副本", systemImage: "arrow.clockwise") {
+                playAttendanceSelectionFeedback()
                 Task { await model.reload() }
             }
             .disabled(model.copyStatus == .checking)
-        } header: {
-            Text("备份与恢复")
         } footer: {
             Text("在「文件 → 我的 iPhone」的本 App 文件夹中查看 overtime_log.json。回到 App 后会核对副本。删除 App 会丢失此文件，请另存到其他文件夹。修改前最多保留 5 份本机历史副本。")
         }
@@ -345,7 +437,20 @@ private struct AttendanceHome: View {
     }
 
     private var storageSection: some View {
-        Section("本机存储") {
+        SettingsGroup(title: "本机存储", symbol: "internaldrive", color: .teal) {
+            storageStatus.disabled(model.working)
+            AttendanceDivider()
+            settingsLink("备份与恢复", symbol: "externaldrive.badge.timemachine", color: AttendanceStyle.tint) {
+                backupSection
+            }
+            .accessibilityIdentifier("settings-backup")
+            copySummary.font(.subheadline)
+        }
+    }
+
+    @ViewBuilder
+    private var storageStatus: some View {
+        Group {
             if model.migrationFailed {
                 Text("迁移未完成，原记录仍保留。请检查备份和可用空间后重试。")
             } else {
@@ -367,10 +472,12 @@ private struct AttendanceHome: View {
                 }
             }
             if !model.loaded {
-                Button("重新载入") { Task { await model.reload() } }
+                Button("重新载入") {
+                    playAttendanceSelectionFeedback()
+                    Task { await model.reload() }
+                }
             }
         }
-        .disabled(model.working)
     }
 
     private func exportOriginal(_ source: AttendanceModel.ExportSource) {
@@ -446,9 +553,13 @@ private final class AttendanceSheetRouter {
         item = sheet
     }
 
+    func close() {
+        item = nil
+    }
+
     func closeEditor(_ result: EntryEditor.Result) {
         editorSaved = result == .saved
-        item = nil
+        close()
     }
 }
 
@@ -456,18 +567,18 @@ private struct AttendanceSheetPresenter: View {
     @Bindable var router: AttendanceSheetRouter
     @Bindable var model: AttendanceModel
     let cutoff: Int
-    @State private var dismissals = 0
 
     var body: some View {
         // Only the presenter observes the sheet binding; the tab tree stays mounted.
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .attendanceFeedback(trigger: router.item?.id) { _, item in item == nil ? nil : .selection }
-            .attendanceFeedback(.impact(weight: .light, intensity: 0.7), trigger: dismissals)
-            .sheet(item: $router.item, onDismiss: {
-                if !router.editorSaved { dismissals &+= 1 }
-            }) { sheet in
+            // Tie feedback to the presentation request, not the end of its animation.
+            .attendanceFeedback(trigger: router.item?.id) { _, item in
+                if item != nil { return .selection }
+                return router.editorSaved ? nil : .impact(weight: .light, intensity: 0.7)
+            }
+            .sheet(item: $router.item) { sheet in
                 content(for: sheet)
                     .modifier(AttendanceErrorAlert(error: $model.error))
             }
@@ -480,14 +591,14 @@ private struct AttendanceSheetPresenter: View {
         case .day(let key):
             DayDetail(key: key, timestamps: model.log.timestamps(on: key),
                       overtime: model.log.overtime(on: key, cutoff: cutoff, holiday: model.holidays[key]),
-                      working: model.working,
+                      working: model.working, close: router.close,
                       add: { await model.add($0) },
                       remove: { date in Task { await model.remove(date) } })
         case .editor(let date):
             EntryEditorSheet(date: date, working: model.working, save: { await model.add($0) },
                              close: router.closeEditor)
         case .report(let report, let scheme):
-            MonthlyReportShareView(report: report, scheme: scheme)
+            MonthlyReportShareView(report: report, scheme: scheme, close: router.close)
         }
     }
 }

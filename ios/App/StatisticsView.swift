@@ -199,7 +199,7 @@ struct MonthlyReportContent: View {
                 reportSection("这一月的节奏", kicker: "MONTHLY RHYTHM", symbol: "calendar")
                     .padding(.horizontal, 11)
                 calendarGrid
-                Divider().overlay(AttendanceStyle.line.opacity(0.5)).padding(.horizontal, 11)
+                AttendanceDivider().padding(.horizontal, 11)
                 heatLegend.padding(.horizontal, 11)
                 if !report.hasHolidayData {
                     Label("暂无该年节假日数据，暂按星期计算 · 北京时间", systemImage: "globe.asia.australia")
@@ -304,7 +304,7 @@ struct MonthlyReportContent: View {
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .foregroundStyle(ink)
-        .background(AttendanceStyle.heat[level], in: RoundedRectangle(cornerRadius: 8))
+        .background(AttendanceStyle.heatFill(level), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             if day.isToday {
                 todayOutline(ink, cornerRadius: 8)
@@ -449,7 +449,7 @@ struct MonthlyReportContent: View {
 
     private func metric(_ label: String, symbol: String, value: String, unit: String, note: String,
                         highlighted: Bool = false) -> some View {
-        AttendanceCard(highlighted: highlighted, usesMaterial: false) {
+        AttendanceCard(highlighted: highlighted, usesMaterial: liveMaterial) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(label).font(.footnote.weight(.medium))
@@ -498,7 +498,7 @@ struct MonthlyReportContent: View {
                         ForEach(start..<min(start + columns, intervals.count), id: \.self) { index in
                             VStack(alignment: .leading, spacing: 4) {
                                 RoundedRectangle(cornerRadius: 3)
-                                    .fill(AttendanceStyle.heat[index])
+                                    .fill(AttendanceStyle.heatFill(index))
                                     .overlay {
                                         RoundedRectangle(cornerRadius: 3).strokeBorder(AttendanceStyle.line.opacity(0.55))
                                     }
@@ -518,7 +518,7 @@ struct MonthlyReportContent: View {
                     Text(select != nil ? "虚线边框标记今天，点日期查看打卡" : "虚线边框标记今天")
                 } icon: {
                     todayOutline(calendarInk(for: today.heatLevel), cornerRadius: 3)
-                        .background(AttendanceStyle.heat[today.heatLevel], in: RoundedRectangle(cornerRadius: 3))
+                        .background(AttendanceStyle.heatFill(today.heatLevel), in: RoundedRectangle(cornerRadius: 3))
                         .frame(width: 12, height: 12)
                         .accessibilityHidden(true)
                 }

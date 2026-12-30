@@ -9,7 +9,7 @@ struct MonthlyReportShareView: View {
     let report: MonthlyReport
     let scheme: ColorScheme
 
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
     @State private var output: ReportPicture?
     @State private var saving = false
     @State private var saved = false
@@ -39,7 +39,7 @@ struct MonthlyReportShareView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }.disabled(saving)
+                    Button("关闭") { close() }.disabled(saving)
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -57,7 +57,7 @@ struct MonthlyReportShareView: View {
                 set: { if !$0 { message = nil } }
             )) {
                 Button("好", role: .cancel) {
-                    if output == nil { dismiss() }
+                    if output == nil { close() }
                 }
             } message: {
                 Text(message ?? "")

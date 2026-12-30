@@ -75,6 +75,36 @@ extension ReportSharingTests {
     }
 
     @MainActor
+    func testReturnToTodayAfterDismissingRecordOutside() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let punch = app.buttons["记录打卡"].firstMatch
+        let addPunch = app.buttons["补录"].firstMatch
+        XCTAssertTrue(punch.waitForExistence(timeout: 15))
+        let initialPunch = punch.frame
+        let initialAdd = addPunch.frame
+        let tabs = app.tabBars.firstMatch
+        tabs.buttons["记录"].tap()
+        let rows = app.buttons.matching(identifier: "day-record-row")
+        try XCTSkipUnless(rows.firstMatch.waitForExistence(timeout: 5), "Requires a simulator with sample punches")
+        let row = rows.count > 1 && rows.element(boundBy: 1).isHittable ? rows.element(boundBy: 1) : rows.firstMatch
+        row.tap()
+        let detail = app.buttons["day-detail-add"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
+        tabs.buttons["今天"].tap()
+        XCTAssertTrue(punch.waitForExistence(timeout: 5))
+        XCTAssertTrue(punch.isEnabled && addPunch.isEnabled)
+        XCTAssertEqual(punch.frame, initialPunch)
+        XCTAssertEqual(addPunch.frame, initialAdd)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "today-after-record-dismissal"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    @MainActor
     func testRecordDeletionUsesStableConfirmation() {
         let app = XCUIApplication()
         app.launch()
@@ -132,8 +162,15 @@ extension ReportSharingTests {
         let app = XCUIApplication()
         app.launchArguments += ["-UITestTab", "settings"]
         app.launch()
-        let update = app.buttons["update-holidays"]
-        XCTAssertTrue(update.waitForExistence(timeout: 5))
+        let holidays = app.buttons["settings-holidays"]
+        XCTAssertTrue(holidays.waitForExistence(timeout: 5))
+        holidays.tap()
+        XCTAssertTrue(app.buttons["update-holidays"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        let backup = app.buttons["settings-backup"]
+        XCTAssertTrue(backup.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !backup.isHittable { app.swipeUp() }
+        backup.tap()
         let latest = app.buttons["restore-latest"]
         for _ in 0..<4 where !latest.isHittable { app.swipeUp() }
         XCTAssertTrue(latest.isHittable)
