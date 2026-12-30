@@ -2,24 +2,6 @@ import XCTest
 
 final class ReportSharingTests: XCTestCase {
     @MainActor
-    func testWeeklyChartSelectsRowAfterScrolling() {
-        let app = XCUIApplication()
-        app.launchArguments += ["-UITestTab", "statistics"]
-        app.launch()
-
-        let week = app.buttons["report-week-1"]
-        XCTAssertTrue(week.waitForExistence(timeout: 10))
-        for _ in 0..<6 {
-            if week.isHittable { break }
-            app.swipeUp()
-        }
-        XCTAssertTrue(week.isHittable)
-        week.tap()
-        XCTAssertTrue(app.staticTexts["selected-week-detail"].waitForExistence(timeout: 3))
-        XCTAssertTrue(week.isSelected)
-    }
-
-    @MainActor
     func testMonthlyReportOpensImagePreviewWithSaveAndShareActions() {
         let app = XCUIApplication()
         app.launchArguments += ["-UITestTab", "statistics"]

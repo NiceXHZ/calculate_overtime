@@ -21,7 +21,6 @@ private struct AttendanceHome: View {
     @AppStorage("attendanceHaptics") private var haptics = true
     @AppStorage("attendanceAppearance") private var appearance = "system"
     @State private var tab = TabPage.initial
-    @Namespace private var zoom
     @State private var sheetRouter = AttendanceSheetRouter()
     @State private var noticeDismissals = 0
     @State private var completedExports = 0
@@ -37,7 +36,6 @@ private struct AttendanceHome: View {
     var body: some View {
         let day = WorkTime.day(today)
         tabs(day: day)
-        .environment(\.attendanceNamespace, zoom)
         .task(id: phase) {
             guard phase == .active else { return }
             await model.reload()
@@ -82,7 +80,7 @@ private struct AttendanceHome: View {
         .attendanceFeedback(trigger: exporting) { _, isOpening in isOpening ? .selection : nil }
         .attendanceFeedback(.success, trigger: completedExports)
         .overlay {
-            AttendanceSheetPresenter(router: sheetRouter, model: model, cutoff: cutoff, zoom: zoom)
+            AttendanceSheetPresenter(router: sheetRouter, model: model, cutoff: cutoff)
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: exportType,
                       defaultFilename: exportName) { result in
@@ -103,10 +101,9 @@ private struct AttendanceHome: View {
                 NavigationStack {
                     if model.loaded {
                         TodayView(today: today, log: model.log, holidays: model.holidays, cutoff: cutoff, working: model.working, loaded: model.loaded,
-                                  recorded: model.undoTime,
                                   clockIn: { Task { await model.clockIn() } },
-                                  add: { sheetRouter.present(.editor(.now), from: "today-add") },
-                                  details: { sheetRouter.present(.day(day), from: "today-day") })
+                                  add: { sheetRouter.present(.editor(.now)) },
+                                  details: { sheetRouter.present(.day(day)) })
                     } else {
                         unavailableRecords
                     }
@@ -115,10 +112,9 @@ private struct AttendanceHome: View {
             Tab("记录", systemImage: "list.bullet", value: TabPage.records) {
                 NavigationStack {
                     if model.loaded {
-                        RecordsView(today: today, history: model.history, details: { sheetRouter.present(.day($0), from: "record-" + $0) })
+                        RecordsView(today: today, history: model.history, details: { sheetRouter.present(.day($0)) })
                             .toolbar {
-                                Button("补录", systemImage: "plus") { sheetRouter.present(.editor(.now), from: "records-add") }
-                                    .zoomSource("records-add")
+                                Button("补录", systemImage: "plus") { sheetRouter.present(.editor(.now)) }
                                     .disabled(!model.loaded || model.working)
                             }
                     } else {
@@ -130,7 +126,7 @@ private struct AttendanceHome: View {
                 NavigationStack {
                     StatisticsView(log: model.log, holidays: model.holidays, cutoff: cutoff, todayKey: day, loaded: model.loaded,
                                    holidayCheck: model.holidayCheck, calendarLoaded: model.holidaySnapshot != nil,
-                                   select: { sheetRouter.present(.day($0), from: $1) },
+                                   select: { sheetRouter.present(.day($0)) },
                                    export: exportCSV,
                                    share: { sheetRouter.present(.report($0, $1)) })
                 }
@@ -151,10 +147,6 @@ private struct AttendanceHome: View {
         }
     }
 
-    private var settingsSurface: some View {
-        Rectangle().fill(.thinMaterial).overlay(AttendanceStyle.surface.opacity(0.42))
-    }
-
     private var settings: some View {
         Form {
             Section("计算") {
@@ -166,8 +158,6 @@ private struct AttendanceHome: View {
                     Label("打卡时区", systemImage: "globe.asia.australia")
                 }
             }
-            .labelStyle(SettingsLabel(tint: .teal))
-            .listRowBackground(settingsSurface)
             Section("体验") {
                 Picker(selection: $appearance) {
                     Text("跟随系统").tag("system")
@@ -180,19 +170,13 @@ private struct AttendanceHome: View {
                     Label("App 内触感反馈", systemImage: "waveform.path")
                 }
             }
-            .labelStyle(SettingsLabel(tint: .indigo))
-            .listRowBackground(settingsSurface)
             holidaySection
-                .labelStyle(SettingsLabel(tint: .orange))
-                .listRowBackground(settingsSurface)
-            storageSection.listRowBackground(settingsSurface)
+            storageSection
             backupSection
-                .labelStyle(SettingsLabel(tint: AttendanceStyle.tint))
-                .listRowBackground(settingsSurface)
-            aboutSection.listRowBackground(settingsSurface)
+            aboutSection
         }
         .scrollContentBackground(.hidden)
-        .scrollLight()
+        .background { AttendanceBackdrop() }
         .navigationTitle("设置")
     }
 
@@ -215,7 +199,6 @@ private struct AttendanceHome: View {
             } label: {
                 HStack {
                     Label(model.checkingHolidays ? "正在检查节假日" : "更新节假日", systemImage: "arrow.clockwise")
-                        .symbolEffect(.rotate, isActive: model.checkingHolidays && !reduceMotion)
                     Spacer()
                     if model.checkingHolidays { ProgressView() }
                 }
@@ -237,14 +220,7 @@ private struct AttendanceHome: View {
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
         return Section {
-            HStack(spacing: 14) {
-                AppBadge()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("加班统计工具").font(.headline)
-                    Text("版本 \(version) (\(build))").font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 6)
+            LabeledContent("加班统计工具", value: "\(version) (\(build))")
             Link(destination: URL(string: "https://github.com/NiceXHZ")!) {
                 LabeledContent("作者", value: "NiceXHZ")
             }
@@ -275,15 +251,6 @@ private struct AttendanceHome: View {
             Text("关于")
         } footer: {
             Text("打卡记录保存在本机。更新节假日只下载公开日历，不上传打卡记录。")
-        }
-    }
-
-    private var copyIndicator: Color {
-        switch model.copyStatus {
-        case .current: AttendanceStyle.tint
-        case .checking: .blue
-        case .failed: AttendanceStyle.danger
-        case .protected, .paused, .legacyRetained: .orange
         }
     }
 
@@ -352,12 +319,7 @@ private struct AttendanceHome: View {
             } else {
                 Text("请先恢复共享存储连接或选择当前存储。")
             }
-            LabeledContent("本机应急副本") {
-                HStack(spacing: 6) {
-                    Circle().fill(copyIndicator).frame(width: 8, height: 8).accessibilityHidden(true)
-                    Text(model.copyStatus.rawValue)
-                }
-            }
+            LabeledContent("本机应急副本", value: model.copyStatus.rawValue)
             if model.copyStatus == .protected {
                 Text("请将已有的 overtime_log.json 和 attendance.json 移到本 App 文件夹之外，按需导入合并，再重新检查。")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -476,13 +438,11 @@ private struct AttendanceHome: View {
 @Observable
 private final class AttendanceSheetRouter {
     var item: AttendanceSheet?
-    @ObservationIgnored private(set) var source: String?
     @ObservationIgnored private(set) var editorSaved = false
 
-    func present(_ sheet: AttendanceSheet, from source: String? = nil) {
+    func present(_ sheet: AttendanceSheet) {
         guard item == nil else { return }
         editorSaved = false
-        self.source = source
         item = sheet
     }
 
@@ -496,8 +456,6 @@ private struct AttendanceSheetPresenter: View {
     @Bindable var router: AttendanceSheetRouter
     @Bindable var model: AttendanceModel
     let cutoff: Int
-    let zoom: Namespace.ID
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dismissals = 0
 
     var body: some View {
@@ -510,14 +468,8 @@ private struct AttendanceSheetPresenter: View {
             .sheet(item: $router.item, onDismiss: {
                 if !router.editorSaved { dismissals &+= 1 }
             }) { sheet in
-                Group {
-                    if let source = router.source, !reduceMotion {
-                        content(for: sheet).navigationTransition(.zoom(sourceID: source, in: zoom))
-                    } else {
-                        content(for: sheet)
-                    }
-                }
-                .modifier(AttendanceErrorAlert(error: $model.error))
+                content(for: sheet)
+                    .modifier(AttendanceErrorAlert(error: $model.error))
             }
             .modifier(AttendanceErrorAlert(error: $model.error, active: router.item == nil))
     }

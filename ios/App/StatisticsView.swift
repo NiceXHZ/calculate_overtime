@@ -8,7 +8,7 @@ struct StatisticsView: View {
     let loaded: Bool
     let holidayCheck: AttendanceModel.HolidayCheck?
     let calendarLoaded: Bool
-    let select: (String, String) -> Void
+    let select: (String) -> Void
     let export: (String, [String]) -> Void
     let share: (MonthlyReport, ColorScheme) -> Void
 
@@ -16,8 +16,6 @@ struct StatisticsView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var forward = true
-    @Namespace private var monthGlass
     @State private var selection = ReportMonthSelection()
     private var month: Date { selection.month(todayKey: todayKey) }
     @State private var updatedReport: ReportOutput?
@@ -89,10 +87,7 @@ struct StatisticsView: View {
                     Text("记录尚未载入，请在设置中重新载入。")
                 } else if let report = currentReport {
                     MonthlyReportContent(report: report, select: select, usesColumns: expanded)
-                        .id(report.monthKey)
-                        .transition(reduceMotion ? .opacity : .asymmetric(
-                            insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
-                            removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
+                        .transition(.opacity)
                 } else {
                     ProgressView("计算月报")
                         .frame(maxWidth: .infinity, minHeight: 150)
@@ -100,7 +95,7 @@ struct StatisticsView: View {
             }
             .attendancePage(expanded: expanded)
         }
-        .scrollLight()
+        .background { AttendanceBackdrop() }
     }
 
     private struct ReportOutput {
@@ -118,28 +113,22 @@ struct StatisticsView: View {
 
     private var monthChooser: some View {
         let currentMonth = ReportMonthSelection.current(todayKey: todayKey)
-        return GlassEffectContainer(spacing: 14) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    monthControl
-                    Spacer(minLength: 0)
-                    if currentMonth != month {
-                        Button("回到本月") { changeMonth(to: currentMonth) }
-                            .font(.footnote.weight(.semibold))
-                            .frame(minHeight: 44)
-                            .buttonStyle(.glass)
-                            .glassEffectID("return", in: monthGlass)
-                    }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                monthControl
+                Spacer(minLength: 0)
+                if currentMonth != month {
+                    Button("回到本月") { changeMonth(to: currentMonth) }
+                        .font(.footnote.weight(.semibold))
+                        .frame(minHeight: 44)
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    monthControl
-                    if currentMonth != month {
-                        Button("回到本月") { changeMonth(to: currentMonth) }
-                            .font(.footnote.weight(.semibold))
-                            .frame(minHeight: 44)
-                            .buttonStyle(.glass)
-                            .glassEffectID("return", in: monthGlass)
-                    }
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                monthControl
+                if currentMonth != month {
+                    Button("回到本月") { changeMonth(to: currentMonth) }
+                        .font(.footnote.weight(.semibold))
+                        .frame(minHeight: 44)
                 }
             }
         }
@@ -156,7 +145,6 @@ struct StatisticsView: View {
         .foregroundStyle(AttendanceStyle.ink)
         .padding(.vertical, 2)
         .glassEffect(.regular, in: .capsule)
-        .glassEffectID("month", in: monthGlass)
     }
 
     private func monthButton(_ label: String, symbol: String, delta: Int) -> some View {
@@ -174,7 +162,6 @@ struct StatisticsView: View {
 
     private func changeMonth(to value: Date) {
         guard value != month else { return }
-        forward = value > month
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { selection.select(value, todayKey: todayKey) }
         playAttendanceSelectionFeedback()
     }
@@ -183,10 +170,8 @@ struct StatisticsView: View {
 
 struct MonthlyReportContent: View {
     let report: MonthlyReport
-    let select: ((String, String) -> Void)?
+    let select: ((String) -> Void)?
     var usesColumns = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var revealed = false
     private var liveMaterial: Bool { select != nil }
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -206,7 +191,6 @@ struct MonthlyReportContent: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onAppear { revealed = true }
     }
 
     private var monthCalendar: some View {
@@ -291,8 +275,7 @@ struct MonthlyReportContent: View {
                     ForEach(report.calendarRows[index].indices, id: \.self) { column in
                         if let day = report.calendarRows[index][column] {
                             if let select {
-                                Button { select(day.key, "calendar-" + day.key) } label: { calendarCell(day) }
-                                    .zoomSource("calendar-" + day.key)
+                                Button { select(day.key) } label: { calendarCell(day) }
                                     .buttonStyle(.plain)
                             } else {
                                 calendarCell(day)
@@ -321,13 +304,10 @@ struct MonthlyReportContent: View {
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .foregroundStyle(ink)
-        .background(AttendanceStyle.heat[level].gradient, in: RoundedRectangle(cornerRadius: 9))
-        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(AttendanceStyle.rim.opacity(0.4)) }
-        .scaleEffect(liveMaterial && !reduceMotion && !revealed ? 0.82 : 1)
-        .animation(liveMaterial && !reduceMotion ? .smooth(duration: 0.26).delay(Double(day.number) * 0.008) : nil, value: revealed)
+        .background(AttendanceStyle.heat[level], in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             if day.isToday {
-                todayOutline(ink, cornerRadius: 9)
+                todayOutline(ink, cornerRadius: 8)
             }
         }
         .contentShape(Rectangle())
@@ -344,8 +324,7 @@ struct MonthlyReportContent: View {
 
     private func todayOutline(_ ink: Color, cornerRadius: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: cornerRadius)
-            .strokeBorder(ink, style: StrokeStyle(lineWidth: 1.7, dash: [4, 2]))
-            .shadow(color: AttendanceStyle.tint.opacity(0.48), radius: 4)
+            .strokeBorder(ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 3]))
             .allowsHitTesting(false)
     }
 
@@ -389,8 +368,7 @@ struct MonthlyReportContent: View {
     @ViewBuilder
     private func busiestDay(_ day: MonthlyReport.Day, date: Date) -> some View {
         let content = HStack(spacing: 12) {
-            AttendanceIcon(symbol: "flame.fill")
-                .shadow(color: .orange.opacity(0.28), radius: 6)
+            AttendanceIcon(symbol: "flame")
             VStack(alignment: .leading, spacing: 3) {
                 Text("最多的一天")
                     .font(.caption.weight(.semibold))
@@ -427,8 +405,7 @@ struct MonthlyReportContent: View {
         .contentShape(Rectangle())
 
         if let select {
-            Button { select(day.key, "busiest-" + day.key) } label: { content }
-                .zoomSource("busiest-" + day.key)
+            Button { select(day.key) } label: { content }
                 .buttonStyle(.plain)
                 .accessibilityLabel("最多的一天，\(attendanceDate(date, template: "yyyyMMMMdEEEE"))，加班 \(WorkTime.duration(day.overtimeSeconds))")
                 .accessibilityHint("查看当日打卡明细")
@@ -440,10 +417,32 @@ struct MonthlyReportContent: View {
     }
 
     private var monthRhythm: some View {
-        AttendanceCard(usesMaterial: liveMaterial) {
+        let maximum = max(report.weekTotals.max() ?? 0, 1)
+        return AttendanceCard(usesMaterial: liveMaterial) {
             VStack(alignment: .leading, spacing: 12) {
                 reportSection("每周加班", kicker: "WEEKLY TREND", symbol: "chart.bar")
-                WeekChart(report: report, interactive: liveMaterial)
+                Text("按月历中的周汇总加班时长。")
+                    .font(.caption)
+                    .foregroundStyle(AttendanceStyle.muted)
+                ForEach(report.weekTotals.indices, id: \.self) { index in
+                    let seconds = report.weekTotals[index]
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent("第 \(index + 1) 周", value: WorkTime.duration(seconds))
+                            .font(.attendanceNumber(.footnote))
+                            .foregroundStyle(AttendanceStyle.muted)
+                        Capsule()
+                            .fill(AttendanceStyle.soft)
+                            .frame(height: 4)
+                            .overlay(alignment: .leading) {
+                                GeometryReader { track in
+                                    Capsule().fill(AttendanceStyle.tint)
+                                        .frame(width: track.size.width * CGFloat(seconds) / CGFloat(maximum))
+                                }
+                            }
+                            .accessibilityHidden(true)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
             }
         }
     }
