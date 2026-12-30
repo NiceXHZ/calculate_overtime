@@ -321,7 +321,10 @@ private struct AttendanceHome: View {
             }
             LabeledContent("本机应急副本", value: model.copyStatus.rawValue)
             if model.copyStatus == .protected {
-                Text("请先将旧 attendance.json 移到本 App 文件夹之外，需要时手动导入合并，再重新检查。")
+                Text("请将已有的 overtime_log.json 和 attendance.json 移到本 App 文件夹之外，按需导入合并，再重新检查。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if model.copyStatus == .legacyRetained {
+                Text("旧文件 attendance.json 已保留。请先另存到 App 文件夹之外，再按需导入合并。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if let checked = model.lastCopyCheck {
@@ -336,7 +339,7 @@ private struct AttendanceHome: View {
         } header: {
             Text("备份与恢复")
         } footer: {
-            Text("在「文件 → 我的 iPhone」的本 App 文件夹中查看 attendance.json。回到 App 后会核对副本。删除 App 会丢失此文件，请另存到其他文件夹。修改前最多保留 5 份本机历史副本。")
+            Text("在「文件 → 我的 iPhone」的本 App 文件夹中查看 overtime_log.json。回到 App 后会核对副本。删除 App 会丢失此文件，请另存到其他文件夹。修改前最多保留 5 份本机历史副本。")
         }
         .disabled(model.working)
     }

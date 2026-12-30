@@ -6,7 +6,8 @@ final class EmergencyCopyTests: XCTestCase {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private var store: AttendanceStore { AttendanceStore(directory: root.appendingPathComponent("Group")) }
     private var documents: URL { root.appendingPathComponent("Documents") }
-    private var copy: URL { documents.appendingPathComponent("attendance.json") }
+    private var copy: URL { documents.appendingPathComponent("overtime_log.json") }
+    private var legacy: URL { documents.appendingPathComponent("attendance.json") }
     private let day = "2025-09-10"
     private var time: Date { WorkTime.start(day)!.addingTimeInterval(9 * 3600) }
 
@@ -23,13 +24,114 @@ final class EmergencyCopyTests: XCTestCase {
         try store.syncEmergencyCopy(to: copy, matching: log, route: .shared("test"))
     }
 
+    private func check(_ log: AttendanceLog, first: Bool = true) throws -> Bool {
+        try store.syncPublicCopy(in: documents, matching: log, route: .local,
+                                 firstCheck: first, protectExisting: false)
+    }
+
+    func testFreshInstallAndUpgradeOnlyChangePublicName() throws {
+        let log = try store.add(time).log
+        let original = try store.rawData()
+        XCTAssertFalse(try check(log))
+        XCTAssertEqual(try Data(contentsOf: copy), original)
+        try FileManager.default.moveItem(at: copy, to: legacy)
+        XCTAssertFalse(try check(log))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
+        XCTAssertEqual(try Data(contentsOf: copy), original)
+        XCTAssertEqual(try store.rawData(), original)
+        XCTAssertThrowsError(try store.restoreLatest())
+    }
+
+    func testInterruptedMigrationWithIdenticalFilesCanResume() throws {
+        let log = try store.add(time).log
+        let data = try log.encoded()
+        try data.write(to: legacy)
+        try data.write(to: copy)
+        XCTAssertFalse(try check(log))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: documents.path), ["overtime_log.json"])
+        XCTAssertEqual(try Data(contentsOf: copy), data)
+    }
+
+    func testChangedLegacyIsPreservedWithoutImportingIt() throws {
+        let log = try store.add(time).log
+        let edited = try store.add(time.addingTimeInterval(60)).log.encoded()
+        XCTAssertTrue(try store.remove(time.addingTimeInterval(60)).changed)
+        try edited.write(to: legacy)
+        XCTAssertTrue(try check(log))
+        XCTAssertEqual(try store.load(), log)
+        XCTAssertEqual(try Data(contentsOf: copy), try log.encoded())
+        let next = try store.add(time.addingTimeInterval(120)).log
+        XCTAssertTrue(try check(next, first: false))
+        XCTAssertEqual(try Data(contentsOf: legacy), edited)
+        XCTAssertEqual(try Data(contentsOf: copy), try next.encoded())
+    }
+
+    func testConflictingNewNameMustNotBeOverwrittenOnFirstCheck() throws {
+        let log = try store.add(time).log
+        let external = Data("external".utf8)
+        try external.write(to: copy)
+        XCTAssertThrowsError(try check(log))
+        try log.encoded().write(to: legacy)
+        XCTAssertThrowsError(try check(log))
+        XCTAssertEqual(try Data(contentsOf: legacy), try log.encoded())
+        XCTAssertEqual(try Data(contentsOf: copy), external)
+        try FileManager.default.removeItem(at: copy)
+        XCTAssertFalse(try check(log))
+        try external.write(to: copy)
+        XCTAssertFalse(try check(log, first: false))
+        XCTAssertEqual(try Data(contentsOf: copy), try log.encoded())
+    }
+
+    func testFailedOrStaleMigrationPreservesLegacyAndMain() throws {
+        let log = try store.add(time).log
+        try log.encoded().write(to: legacy)
+        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try check(log))
+        try FileManager.default.removeItem(at: copy)
+        let next = try store.add(time.addingTimeInterval(60)).log
+        XCTAssertThrowsError(try check(log))
+        XCTAssertThrowsError(try store.syncPublicCopy(in: documents, matching: next, route: .disconnected,
+                                                       firstCheck: true, protectExisting: false))
+        XCTAssertEqual(try Data(contentsOf: legacy), try log.encoded())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertEqual(try store.load(), next)
+    }
+
+    func testLegacyDirectoryIsUntouchedAndCannotBlockNewBackups() throws {
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: false)
+        let marker = legacy.appendingPathComponent("keep")
+        try Data("untouched".utf8).write(to: marker)
+        XCTAssertTrue(try check(store.add(time).log))
+        let updated = try store.add(time.addingTimeInterval(120)).log
+        XCTAssertTrue(try check(updated, first: false))
+        XCTAssertEqual(try Data(contentsOf: marker), Data("untouched".utf8))
+        XCTAssertEqual(try Data(contentsOf: copy), try updated.encoded())
+    }
+
+    func testPublicMigrationCannotRemovePrivateDatabase() throws {
+        let log = try store.add(time).log
+        XCTAssertThrowsError(try store.syncPublicCopy(in: store.directory, matching: log, route: .local,
+                                                       firstCheck: true, protectExisting: false))
+        XCTAssertEqual(try store.load(), log)
+    }
+
+    func testEmptyPrimaryDoesNotHideLegacyData() throws {
+        let log = try store.add(time).log
+        try log.encoded().write(to: legacy)
+        let other = AttendanceStore(directory: root.appendingPathComponent("Other"))
+        XCTAssertThrowsError(try other.syncPublicCopy(in: documents, matching: other.load(), route: .local,
+                                                       firstCheck: true, protectExisting: false))
+        XCTAssertEqual(try Data(contentsOf: legacy), try log.encoded())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+    }
+
     func testMigrationThenFirstLaunchAndExternalEdits() throws {
         let local = AttendanceStore(directory: root.appendingPathComponent("Private"))
         let original = try local.add(time).log
         try local.migrateRecords(into: store)
         XCTAssertTrue(try sync(store.load()))
         XCTAssertFalse(try sync(original))
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: documents.path), ["attendance.json"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: documents.path), ["overtime_log.json"])
         try FileManager.default.removeItem(at: copy)
         XCTAssertTrue(try sync(original))
         try Data("{}".utf8).write(to: copy)

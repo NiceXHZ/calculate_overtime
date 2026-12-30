@@ -2,6 +2,11 @@
 
 [安装与升级](README.md) · [全部发布包](https://github.com/NiceXHZ/calculate_overtime/releases) · [历史版本详细记录](https://github.com/NiceXHZ/calculate_overtime/blob/ios-v1.4.18/ios/CHANGELOG.md)
 
+## 1.5.1（build 42，尚未正式发布）
+
+- 「文件」和访达中的本机应急副本统一为 `overtime_log.json`，与手动导出同名。
+- 升级时核对旧版 `attendance.json`，仅清理与新副本完全相同的旧文件。内容不同的文件会保留并提示处理。
+
 ## 1.5.0（build 41）
 
 - 改进 iLoader 重签后的共享组识别，避免 AltStore 或 SideStore 返回多个共享组时主 App 与小组件选用不同容器。

@@ -53,15 +53,21 @@ final class AttendanceModel {
     enum CopyStatus: String {
         case checking = "正在核对"
         case current = "已核对"
+        case legacyRetained = "已核对，另保留旧文件"
         case protected = "已保留旧副本"
         case failed = "更新失败，请重试或导出 JSON"
         case paused = "主记录不可用，已暂停更新"
     }
 
     private(set) var copyStatus: CopyStatus = .checking
-    private(set) var lastCopyCheck = UserDefaults.standard.object(forKey: "attendanceCopyChecked") as? Date
+    private(set) var lastCopyCheck = UserDefaults.standard.object(forKey: "overtimeLogCopyChecked") as? Date
     private static let protectCopyKey = "attendancePreservePreviousCopy"
-    @ObservationIgnored private var copyTask: Task<Date, Error>?
+    private struct CopyCheck: Sendable {
+        let date: Date
+        let legacyRetained: Bool
+    }
+
+    @ObservationIgnored private var copyTask: Task<CopyCheck, Error>?
     @ObservationIgnored private var reloading = false
     @ObservationIgnored private var reloadPending = false
     // One process-wide observer. No view or model pointer crosses the C callback boundary.
@@ -95,7 +101,7 @@ final class AttendanceModel {
         // A new container may already contain other punches. Preserve the old
         // file across relaunches until moved aside or identical to the new log.
         UserDefaults.standard.set(true, forKey: Self.protectCopyKey)
-        UserDefaults.standard.removeObject(forKey: "attendanceCopyChecked")
+        UserDefaults.standard.removeObject(forKey: "overtimeLogCopyChecked")
         lastCopyCheck = nil
         SharedAttendance.acceptCurrentContainer()
         pendingUndo = nil
@@ -160,8 +166,9 @@ final class AttendanceModel {
         }
         copyStatus = .checking
         let protect = UserDefaults.standard.bool(forKey: Self.protectCopyKey)
+        let firstCheck = lastCopyCheck == nil
         let task = Task.detached(priority: .utility) {
-            try Self.checkCopy(expected, source: source, protect: protect)
+            try Self.checkCopy(expected, source: source, protect: protect, firstCheck: firstCheck)
         }
         copyTask = task
         Task {
@@ -174,9 +181,9 @@ final class AttendanceModel {
             }
             switch result {
             case .success(let checked):
-                copyStatus = .current
-                lastCopyCheck = checked
-                UserDefaults.standard.set(checked, forKey: "attendanceCopyChecked")
+                copyStatus = checked.legacyRetained ? .legacyRetained : .current
+                lastCopyCheck = checked.date
+                UserDefaults.standard.set(checked.date, forKey: "overtimeLogCopyChecked")
                 UserDefaults.standard.removeObject(forKey: Self.protectCopyKey)
             case .failure(AttendanceStore.CopyError.preserveExisting):
                 UserDefaults.standard.set(true, forKey: Self.protectCopyKey)
@@ -191,22 +198,27 @@ final class AttendanceModel {
     }
 
     // Never wait for a file presenter while holding the cross-process store lock.
-    nonisolated private static func checkCopy(_ log: AttendanceLog, source: StorageRoute, protect: Bool) throws -> Date {
+    nonisolated private static func checkCopy(_ log: AttendanceLog, source: StorageRoute, protect: Bool,
+                                              firstCheck: Bool) throws -> CopyCheck {
         try Task.checkCancellation()
         let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                      appropriateFor: nil, create: true)
-        let target = directory.appendingPathComponent("attendance.json")
+        let target = directory.appendingPathComponent(AttendanceStore.publicCopyName)
+        let legacy = directory.appendingPathComponent(AttendanceStore.legacyCopyName)
         var coordinationError: NSError?
-        var result: Result<Date, Error>?
+        var result: Result<CopyCheck, Error>?
         NSFileCoordinator().coordinate(writingItemAt: target, options: .forReplacing,
-                                       error: &coordinationError) { url in
+                                       writingItemAt: legacy, options: [],
+                                       error: &coordinationError) { url, oldURL in
             result = Result {
                 try Task.checkCancellation()
                 guard url.standardizedFileURL == target.standardizedFileURL,
+                      oldURL.standardizedFileURL == legacy.standardizedFileURL,
                       source == SharedAttendance.route else { throw AttendanceError.unavailable }
                 let store = try SharedAttendance.existingStore(for: source)
-                try store.syncEmergencyCopy(to: url, matching: log, route: source, protectExisting: protect)
-                return Date.now
+                let retained = try store.syncPublicCopy(in: directory, matching: log, route: source,
+                                                        firstCheck: firstCheck, protectExisting: protect)
+                return CopyCheck(date: .now, legacyRetained: retained)
             }
         }
         if let coordinationError { throw coordinationError }

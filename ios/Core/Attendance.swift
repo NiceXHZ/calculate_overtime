@@ -340,6 +340,47 @@ struct AttendanceStore: Sendable {
 
     enum CopyError: Error { case stale, preserveExisting }
 
+    static let publicCopyName = "overtime_log.json"
+    static let legacyCopyName = "attendance.json"
+
+    // Caller coordinates both Documents paths. Only retire a byte-identical
+    // old copy after the replacement has been committed and checked.
+    func syncPublicCopy(in documents: URL, matching snapshot: AttendanceLog, route: StorageRoute,
+                        firstCheck: Bool, protectExisting: Bool) throws -> Bool {
+        guard route != .disconnected else { throw AttendanceError.unavailable }
+        let target = documents.appendingPathComponent(Self.publicCopyName)
+        let legacy = documents.appendingPathComponent(Self.legacyCopyName)
+        guard legacy.standardizedFileURL != file.standardizedFileURL else { throw AttendanceError.unavailable }
+        try Task.checkCancellation()
+        // An unreadable or non-regular legacy path must never be removed.
+        // It also must not block ongoing backups under the new name.
+        let legacySize: Int?
+        do { legacySize = try Self.regularFileSize(legacy) }
+        catch {
+            if firstCheck && snapshot.latest == nil { throw CopyError.preserveExisting }
+            try syncEmergencyCopy(to: target, matching: snapshot, route: route,
+                                  protectExisting: firstCheck || protectExisting)
+            return true
+        }
+        guard firstCheck, let legacySize else {
+            try syncEmergencyCopy(to: target, matching: snapshot, route: route,
+                                  protectExisting: firstCheck || protectExisting)
+            return legacySize != nil
+        }
+
+        let data = try snapshot.encoded()
+        if snapshot.latest == nil, try readDocument(legacy) != data {
+            throw CopyError.preserveExisting
+        }
+        try syncEmergencyCopy(to: target, matching: snapshot, protectExisting: true, data: data)
+        guard legacySize == data.count else { return true }
+        guard try readDocument(target) == data else { throw CopyError.preserveExisting }
+        guard (try? readDocument(legacy)) == data else { return true }
+        try Task.checkCancellation()
+        guard unlink(legacy.path) == 0 else { throw AttendanceError.system(errno) }
+        return false
+    }
+
     // Only the host app supplies a coordinated Documents URL. The public file
     // is never used as input to a mutation or migration.
     @discardableResult
@@ -347,7 +388,14 @@ struct AttendanceStore: Sendable {
                            protectExisting: Bool = false) throws -> Bool {
         guard route != .disconnected else { throw AttendanceError.unavailable }
         try Task.checkCancellation()
-        let data = try snapshot.encoded()
+        return try syncEmergencyCopy(to: url, matching: snapshot, protectExisting: protectExisting,
+                                     data: snapshot.encoded())
+    }
+
+    @discardableResult
+    private func syncEmergencyCopy(to url: URL, matching snapshot: AttendanceLog,
+                                   protectExisting: Bool, data: Data) throws -> Bool {
+        try Task.checkCancellation()
         // The file coordinator owns the destination. Stage changed bytes in
         // private tmp, so a killed writer cannot leave partial JSON in Documents.
         let size = try Self.regularFileSize(url)
