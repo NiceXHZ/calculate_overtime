@@ -299,13 +299,12 @@ struct TodayView: View {
 // Keep one pair of glass controls mounted when the tab is measured again after a sheet.
 private struct PunchActionsLayout: Layout {
     private func stack(width: CGFloat?, subviews: Subviews) -> AnyLayout {
-        let row = HStackLayout(spacing: 10)
-        var cache = row.makeCache(subviews: subviews)
-        let ideal = row.sizeThatFits(proposal: .unspecified, subviews: subviews, cache: &cache)
-        if let width, width < ideal.width {
+        let spacing: CGFloat = 10
+        let idealWidth = subviews.reduce(spacing) { $0 + $1.sizeThatFits(.unspecified).width }
+        if let width, width < idealWidth {
             return AnyLayout(VStackLayout(spacing: 8))
         }
-        return AnyLayout(row)
+        return AnyLayout(HStackLayout(spacing: spacing))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
