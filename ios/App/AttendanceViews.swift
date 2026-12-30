@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct TodayView: View {
     let today: Date
@@ -15,7 +16,6 @@ struct TodayView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 40
     @State private var timeline: PreparedDayRows?
-    @State private var showBusy = false
 
     var body: some View {
         let day = WorkTime.day(today)
@@ -90,24 +90,11 @@ struct TodayView: View {
                 }
                 .frame(minHeight: clockSize * 1.25, alignment: .leading)
                 .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: latest)
-                GlassEffectContainer(spacing: 6) {
-                    PunchActionsLayout {
-                        clockButton
-                            .glassEffectTransition(.identity)
-                        addButton
-                            .glassEffectTransition(.identity)
-                    }
-                }
-                .padding(.top, 4)
-                // Block input immediately, but avoid flashing both glass buttons for a short write.
-                .allowsHitTesting(!working)
-                .disabled(!loaded || (working && showBusy))
-                .task(id: working) {
-                    showBusy = false
-                    guard working else { return }
-                    do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
-                    showBusy = true
-                }
+                PunchControlsHost(controls: PunchControls(loaded: loaded, working: working,
+                                                          clockIn: clockIn, add: add))
+                    .padding(.top, 4)
+                    // Block input immediately, but avoid flashing both glass buttons for a short write.
+                    .allowsHitTesting(!working)
             }
         }
     }
@@ -153,35 +140,6 @@ struct TodayView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-    }
-
-    private var clockButton: some View {
-        Button {
-            if loaded && !working { clockIn() }
-        } label: {
-            Label("记录打卡", systemImage: "checkmark")
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(AttendanceStyle.controlInk)
-        }
-        .buttonStyle(.glassProminent)
-        .tint(AttendanceStyle.controlFill)
-        .accessibilityHint("记录当前北京时间")
-    }
-
-    private var addButton: some View {
-        Button {
-            if loaded && !working { add() }
-        } label: {
-            Label("补录", systemImage: "plus")
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 4)
-                .frame(minHeight: 44)
-                .foregroundStyle(AttendanceStyle.ink)
-        }
-        .buttonStyle(.glass)
     }
 
     private func todayTimeline(count: Int, preview: DayDetailRows?) -> some View {
@@ -293,6 +251,101 @@ struct TodayView: View {
     private var timelineLine: some View {
         Rectangle().fill(AttendanceStyle.line).frame(width: 1).frame(width: 12)
             .accessibilityHidden(true)
+    }
+}
+
+// Keep the tint override local to the two glass buttons. The sheet and the rest
+// of the window still inherit UIKit's normal modal dimming behavior.
+private struct PunchControlsHost: UIViewControllerRepresentable {
+    let controls: PunchControls
+
+    func makeUIViewController(context: Context) -> UIHostingController<PunchControls> {
+        let host = UIHostingController(rootView: controls)
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        host.view.tintAdjustmentMode = .normal
+        return host
+    }
+
+    func updateUIViewController(_ host: UIHostingController<PunchControls>, context: Context) {
+        host.rootView = controls
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiViewController host: UIHostingController<PunchControls>,
+                      context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        let size = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: ceil(size.height))
+    }
+}
+
+private struct PunchControls: View {
+    let loaded: Bool
+    let working: Bool
+    let clockIn: () -> Void
+    let add: () -> Void
+    @State private var showBusy = false
+
+    var body: some View {
+        GlassEffectContainer(spacing: 6) {
+            PunchActionsLayout {
+                clockButton
+                    .glassEffectTransition(.identity)
+                    #if DEBUG
+                    .background {
+                        if PunchAppearanceProbe.tracing {
+                            PunchAppearanceProbe(name: "clock", working: working)
+                        }
+                    }
+                    #endif
+                addButton
+                    .glassEffectTransition(.identity)
+                    #if DEBUG
+                    .background {
+                        if PunchAppearanceProbe.tracing {
+                            PunchAppearanceProbe(name: "add", working: working)
+                        }
+                    }
+                    #endif
+            }
+        }
+        .tint(AttendanceStyle.tint)
+        .disabled(!loaded || (working && showBusy))
+        .task(id: working) {
+            showBusy = false
+            guard working else { return }
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            showBusy = true
+        }
+    }
+
+    private var clockButton: some View {
+        Button {
+            if loaded && !working { clockIn() }
+        } label: {
+            Label("记录打卡", systemImage: "checkmark")
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(AttendanceStyle.controlInk)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(AttendanceStyle.controlFill)
+        .accessibilityHint("记录当前北京时间")
+    }
+
+    private var addButton: some View {
+        Button {
+            if loaded && !working { add() }
+        } label: {
+            Label("补录", systemImage: "plus")
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 4)
+                .frame(minHeight: 44)
+                .foregroundStyle(AttendanceStyle.ink)
+        }
+        .buttonStyle(.glass)
     }
 }
 

@@ -77,6 +77,11 @@ private struct AttendanceHome: View {
         }
         .attendanceFeedback(trigger: model.feedbackID) { _, _ in model.feedback }
         .attendanceFeedback(.selection, trigger: tab)
+        #if DEBUG
+        .onChange(of: tab) { _, page in
+            PunchAppearanceProbe.trace("tab \(page)")
+        }
+        #endif
         .attendanceFeedback(.selection, trigger: noticeDismissals)
         .attendanceFeedback(trigger: importing) { _, isOpening in isOpening ? .selection : nil }
         .attendanceFeedback(trigger: exporting) { _, isOpening in isOpening ? .selection : nil }
@@ -153,7 +158,7 @@ private struct AttendanceHome: View {
     private var settings: some View {
         ScrollView {
             VStack(spacing: 16) {
-                SettingsGroup(title: "计算", symbol: "clock", color: AttendanceStyle.tint) {
+                SettingsGroup(title: "计算", symbol: "clock") {
                     DatePicker("工作日下班时间", selection: cutoffBinding, displayedComponents: .hourAndMinute)
                         .environment(\.locale, .attendanceClock)
                     AttendanceDivider()
@@ -163,12 +168,12 @@ private struct AttendanceHome: View {
                         Label("打卡时区", systemImage: "globe.asia.australia")
                     }
                     AttendanceDivider()
-                    settingsLink("中国大陆节假日与调休", symbol: "calendar", color: .orange) {
+                    settingsLink("中国大陆节假日与调休", symbol: "calendar") {
                         holidaySection
                     }
                     .accessibilityIdentifier("settings-holidays")
                 }
-                SettingsGroup(title: "体验", symbol: "slider.horizontal.3", color: .indigo) {
+                SettingsGroup(title: "体验", symbol: "slider.horizontal.3") {
                     LabeledContent {
                         Picker("外观", selection: $appearance) {
                             Text("跟随系统").tag("system")
@@ -196,7 +201,7 @@ private struct AttendanceHome: View {
         .attendanceFeedback(trigger: confirmContainerSwitch) { _, showing in showing ? .warning : nil }
     }
 
-    private func settingsLink<Detail: View>(_ title: String, symbol: String, color: Color,
+    private func settingsLink<Detail: View>(_ title: String, symbol: String,
                                             @ViewBuilder detail: @escaping () -> Detail) -> some View {
         NavigationLink {
             List {
@@ -209,7 +214,7 @@ private struct AttendanceHome: View {
             .navigationBarTitleDisplayMode(.inline)
         } label: {
             HStack(spacing: 10) {
-                SettingsIcon(symbol: symbol, color: color)
+                SettingsIcon(symbol: symbol)
                 Text(title).foregroundStyle(AttendanceStyle.ink)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
@@ -226,7 +231,7 @@ private struct AttendanceHome: View {
     private var copyIndicator: Color {
         switch model.copyStatus {
         case .current: AttendanceStyle.tint
-        case .checking: .blue
+        case .checking: AttendanceStyle.muted
         case .failed: AttendanceStyle.danger
         case .protected, .paused, .legacyRetained: .orange
         }
@@ -279,7 +284,7 @@ private struct AttendanceHome: View {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
-        return SettingsGroup(title: "关于", symbol: "info.circle", color: .blue) {
+        return SettingsGroup(title: "关于", symbol: "info.circle") {
             HStack(spacing: 14) {
                 SettingsAppIcon()
                 VStack(alignment: .leading, spacing: 5) {
@@ -437,10 +442,10 @@ private struct AttendanceHome: View {
     }
 
     private var storageSection: some View {
-        SettingsGroup(title: "本机存储", symbol: "internaldrive", color: .teal) {
+        SettingsGroup(title: "本机存储", symbol: "internaldrive") {
             storageStatus.disabled(model.working)
             AttendanceDivider()
-            settingsLink("备份与恢复", symbol: "externaldrive.badge.timemachine", color: AttendanceStyle.tint) {
+            settingsLink("备份与恢复", symbol: "externaldrive.badge.timemachine") {
                 backupSection
             }
             .accessibilityIdentifier("settings-backup")
@@ -578,6 +583,11 @@ private struct AttendanceSheetPresenter: View {
                 if item != nil { return .selection }
                 return router.editorSaved ? nil : .impact(weight: .light, intensity: 0.7)
             }
+            #if DEBUG
+            .onChange(of: router.item != nil) { _, showing in
+                PunchAppearanceProbe.trace(showing ? "sheet presented" : "sheet dismissed")
+            }
+            #endif
             .sheet(item: $router.item) { sheet in
                 content(for: sheet)
                     .modifier(AttendanceErrorAlert(error: $model.error))

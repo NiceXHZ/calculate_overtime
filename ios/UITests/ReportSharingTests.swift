@@ -77,6 +77,7 @@ extension ReportSharingTests {
     @MainActor
     func testReturnToTodayAfterDismissingRecordOutside() throws {
         let app = XCUIApplication()
+        app.launchArguments.append("-TracePunchAppearance")
         app.launch()
         let punch = app.buttons["记录打卡"].firstMatch
         let addPunch = app.buttons["补录"].firstMatch
@@ -84,24 +85,44 @@ extension ReportSharingTests {
         let initialPunch = punch.frame
         let initialAdd = addPunch.frame
         let tabs = app.tabBars.firstMatch
-        tabs.buttons["记录"].tap()
-        let rows = app.buttons.matching(identifier: "day-record-row")
-        try XCTSkipUnless(rows.firstMatch.waitForExistence(timeout: 5), "Requires a simulator with sample punches")
-        let row = rows.count > 1 && rows.element(boundBy: 1).isHittable ? rows.element(boundBy: 1) : rows.firstMatch
-        row.tap()
-        let detail = app.buttons["day-detail-add"]
-        XCTAssertTrue(detail.waitForExistence(timeout: 5))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
-        XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
-        tabs.buttons["今天"].tap()
-        XCTAssertTrue(punch.waitForExistence(timeout: 5))
-        XCTAssertTrue(punch.isEnabled && addPunch.isEnabled)
-        XCTAssertEqual(punch.frame, initialPunch)
-        XCTAssertEqual(addPunch.frame, initialAdd)
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "today-after-record-dismissal"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+
+        // Run the reported path first, before any control case can warm the tab.
+        for path in ["outside", "no-sheet", "close"] {
+            try XCTContext.runActivity(named: path) { activity in
+                tabs.buttons["记录"].tap()
+                let rows = app.buttons.matching(identifier: "day-record-row")
+                try XCTSkipUnless(rows.firstMatch.waitForExistence(timeout: 5), "Requires a simulator with sample punches")
+                if path != "no-sheet" {
+                    let second = rows.element(boundBy: 1)
+                    let row = rows.count > 1 && second.isHittable ? second : rows.firstMatch
+                    row.tap()
+                    let detail = app.buttons["day-detail-add"]
+                    XCTAssertTrue(detail.waitForExistence(timeout: 5))
+                    if path == "outside" {
+                        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+                    } else {
+                        app.buttons["关闭"].firstMatch.tap()
+                    }
+                    XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
+                }
+                tabs.buttons["今天"].tap()
+                XCTAssertTrue(punch.waitForExistence(timeout: 5))
+                XCTAssertTrue(punch.isEnabled && addPunch.isEnabled)
+                XCTAssertTrue(punch.isHittable && addPunch.isHittable)
+                XCTAssertFalse(punch.frame.intersects(addPunch.frame))
+                XCTAssertEqual(punch.frame, initialPunch)
+                XCTAssertEqual(addPunch.frame, initialAdd)
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "today-after-\(path)"
+                screenshot.lifetime = .keepAlways
+                activity.add(screenshot)
+            }
+        }
+        addPunch.tap()
+        let cancel = app.buttons["entry-editor-cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
     }
 
     @MainActor

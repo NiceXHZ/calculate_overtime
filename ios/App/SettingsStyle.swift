@@ -4,14 +4,13 @@ import UIKit
 struct SettingsGroup<Content: View>: View {
     let title: String
     let symbol: String
-    let color: Color
     @ViewBuilder let content: Content
 
     var body: some View {
         AttendanceCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    SettingsIcon(symbol: symbol, color: color)
+                    SettingsIcon(symbol: symbol)
                     Text(title).font(.headline).foregroundStyle(AttendanceStyle.ink)
                 }
                 .accessibilityAddTraits(.isHeader)
@@ -23,16 +22,16 @@ struct SettingsGroup<Content: View>: View {
 
 struct SettingsIcon: View {
     let symbol: String
-    let color: Color
     @Environment(\.accessibilityReduceTransparency) private var opaque
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         Image(systemName: symbol)
             .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(color)
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(AttendanceStyle.tint)
             .frame(width: 34, height: 34)
-            .background(color.opacity(0.14).gradient, in: shape)
+            .background(AttendanceStyle.tint.opacity(0.14).gradient, in: shape)
             .background {
                 if !opaque { shape.fill(.thinMaterial) }
             }

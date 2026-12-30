@@ -2,6 +2,11 @@
 
 [安装与升级](README.md) · [全部发布包](https://github.com/NiceXHZ/calculate_overtime/releases) · [历史版本详细记录](https://github.com/NiceXHZ/calculate_overtime/blob/ios-v1.4.18/ios/CHANGELOG.md)
 
+## 1.6.0（build 45，尚未正式发布）
+
+- 单独管理首页两个玻璃按钮的着色状态，减少关闭记录详情后切回首页时的亮度变化。
+- 设置图标统一使用主题绿，保留存储异常的提示色。
+
 ## 1.6.0（build 44，尚未正式发布）
 
 - 微调浅色与深色模式的背景、卡片透明度、边缘高光和阴影，保留原生按钮与页面动效。
