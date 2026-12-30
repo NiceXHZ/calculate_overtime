@@ -2,8 +2,9 @@
 
 [安装与升级](README.md) · [全部发布包](https://github.com/NiceXHZ/calculate_overtime/releases) · [历史版本详细记录](https://github.com/NiceXHZ/calculate_overtime/blob/ios-v1.4.18/ios/CHANGELOG.md)
 
-## 1.5.0（build 40，尚未正式发布）
+## 1.5.0（build 41，尚未正式发布）
 
+- 改进 iLoader 重签后的共享组识别，避免 AltStore 或 SideStore 返回多个共享组时主 App 与小组件选用不同容器。
 - 主 App 自动核对本机应急副本 `attendance.json`，可通过「文件」或访达拷出。卸载前请另存到 App 文件夹之外。
 - 改进存储迁移和历史备份保护。最新有效副本暂时无法读取或转换时，恢复会停止并提示原因。
 - 优化 JSON 合并，修复部分日期校验和大整数附加字段保存问题。

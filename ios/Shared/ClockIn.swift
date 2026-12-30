@@ -8,11 +8,11 @@ enum SharedAttendance {
     static let widgetKind = "AttendanceClock"
 
     private static var groupIdentifier: String? {
-        // AltStore 会在重新签名 IPA 后写入实际的 App Group 标识。
+        // AltStore 和 SideStore 会将重签后的共享组写入 ALTAppGroups。
         let altGroups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
         let configured = Bundle.main.object(forInfoDictionaryKey: "OvertimeAppGroup") as? String
-        let candidates = altGroups + [configured].compactMap { $0 }
-        return candidates.first {
+        return StorageRoute.sharedGroup(altGroups: altGroups, configured: configured,
+                                        bundleID: Bundle.main.bundleIdentifier) {
             FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil
         }
     }
