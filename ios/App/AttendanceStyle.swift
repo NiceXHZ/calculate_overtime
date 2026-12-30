@@ -114,10 +114,13 @@ struct AttendancePanel: View {
 
 struct AttendanceDivider: View {
     var body: some View {
-        Divider().mask {
-            LinearGradient(colors: [.clear, .black, .black, .black, .clear],
+        let separator = Color(uiColor: .separator)
+        Divider().hidden().overlay {
+            LinearGradient(colors: [separator.opacity(0), separator, separator, separator, separator.opacity(0)],
                            startPoint: .leading, endPoint: .trailing)
         }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -141,6 +144,7 @@ struct AttendanceCard<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: 25, style: .continuous)
         let dark = scheme == .dark
         let translucent = usesMaterial && !reduceTransparency
+        let shadow = AttendanceStyle.shadow.opacity(reduceTransparency ? 0 : dark ? 0.23 : 0.075)
         content
             .padding(.vertical, 16)
             .padding(.horizontal, horizontalPadding)
@@ -162,16 +166,17 @@ struct AttendanceCard<Content: View>: View {
                                 }
                             }
                             .clipShape(shape)
+                            .shadow(color: shadow, radius: 13, x: 0, y: 6)
                     } else {
+                        // Only the rounded fill casts a shadow, not the blur or the light overlay.
                         shape.fill(AttendanceStyle.surface.opacity(translucent ? (dark ? 0.60 : 0.48) : 1))
+                            .shadow(color: shadow, radius: 13, x: 0, y: 6)
                     }
                     if !reduceTransparency {
                         shape.fill(LinearGradient(colors: [AttendanceStyle.rim.opacity(dark ? 0.08 : 0.23), .clear],
                                                   startPoint: .topLeading, endPoint: .center))
                     }
                 }
-                .shadow(color: AttendanceStyle.shadow.opacity(reduceTransparency ? 0 : dark ? 0.23 : 0.075),
-                        radius: 13, x: 0, y: 6)
             }
             .overlay {
                 shape.strokeBorder(AttendanceStyle.edge).opacity(dark ? 0.48 : 1)

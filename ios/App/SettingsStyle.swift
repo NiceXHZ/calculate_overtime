@@ -10,7 +10,7 @@ struct SettingsGroup<Content: View>: View {
         AttendanceCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    SettingsIcon(symbol: symbol)
+                    SettingsIcon(symbol: symbol).equatable()
                     Text(title).font(.headline).foregroundStyle(AttendanceStyle.ink)
                 }
                 .accessibilityAddTraits(.isHeader)
@@ -20,9 +20,11 @@ struct SettingsGroup<Content: View>: View {
     }
 }
 
-struct SettingsIcon: View {
+struct SettingsIcon: View, Equatable {
     let symbol: String
     @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.symbol == rhs.symbol }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)

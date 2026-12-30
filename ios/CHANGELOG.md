@@ -2,6 +2,12 @@
 
 [安装与升级](README.md) · [全部发布包](https://github.com/NiceXHZ/calculate_overtime/releases) · [历史版本详细记录](https://github.com/NiceXHZ/calculate_overtime/blob/ios-v1.4.18/ios/CHANGELOG.md)
 
+## 1.6.0（build 46，尚未正式发布）
+
+- 首页复用玻璃按钮的布局测量结果，保留独立着色容器，减少无关更新。
+- 记录搜索移至后台，切换关键词或更新记录时取消过期查询。
+- 统计和设置页按需布局，减少重复格式化与卡片绘制。分享月报仍完整生成。
+
 ## 1.6.0（build 45，尚未正式发布）
 
 - 单独管理首页两个玻璃按钮的着色状态，减少关闭记录详情后切回首页时的亮度变化。

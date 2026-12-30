@@ -69,6 +69,18 @@ struct AttendanceHistory: Sendable {
         }
     }
 
+    struct SearchKey: Equatable, Sendable {
+        fileprivate let revision: UUID
+        let query: String
+    }
+
+    struct SearchResult: Sendable {
+        let key: SearchKey
+        let months: [Month]
+        let count: Int
+    }
+
+    private let revision = UUID()
     private let source: AttendanceLog
     let months: [Month]
     let dayCount: Int
@@ -95,13 +107,39 @@ struct AttendanceHistory: Sendable {
         return months.first { $0.id <= current } ?? months.first
     }
 
+    func searchKey(_ query: String) -> SearchKey {
+        SearchKey(revision: revision, query: query.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     func search(_ query: String) -> [Month] {
+        search(query, checkCancellation: {})
+    }
+
+    func search(_ query: String, checkCancellation: () throws -> Void) rethrows -> [Month] {
         let compact = query.filter { !$0.isWhitespace }
-        return filtered { summaries[$0]?.matches(compact) ?? false }
+        return try filtered(checkCancellation: checkCancellation) { summaries[$0]?.matches(compact) ?? false }
+    }
+
+    func results(for key: SearchKey) async -> SearchResult? {
+        guard key.revision == revision, !key.query.isEmpty, !Task.isCancelled else { return nil }
+        let worker = Task.detached(priority: .userInitiated) {
+            let matches = try search(key.query, checkCancellation: { try Task.checkCancellation() })
+            return SearchResult(key: key, months: matches, count: matches.reduce(0) { $0 + $1.days.count })
+        }
+        return await withTaskCancellationHandler {
+            try? await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 
     func filtered(keeping matches: (String) -> Bool) -> [Month] {
-        months.compactMap { month in
+        filtered(checkCancellation: {}, keeping: matches)
+    }
+
+    private func filtered(checkCancellation: () throws -> Void, keeping matches: (String) -> Bool) rethrows -> [Month] {
+        try months.compactMap { month in
+            try checkCancellation()
             let days = month.days.filter(matches)
             return days.isEmpty ? nil : Month(id: month.id, days: days)
         }

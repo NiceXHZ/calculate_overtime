@@ -20,25 +20,14 @@ struct StatisticsView: View {
     private var month: Date { selection.month(todayKey: todayKey) }
     @State private var updatedReport: ReportOutput?
 
-    private var holidaysReady: Bool {
-        guard calendarLoaded, holidayCheck != .manual else { return false }
-        // An automatic refresh need not delay a report covered by the offline calendar.
-        return holidayCheck == nil || currentReport?.hasHolidayData == true
-    }
-
-    private var currentReport: MonthlyReport? {
-        guard loaded, let output = updatedReport, output.input == input else { return nil }
-        return output.report
-    }
-
-    private var input: ReportInput {
-        ReportInput(month: month, todayKey: todayKey, log: log, cutoff: cutoff, holidays: holidays)
-    }
-
     var body: some View {
-        let input = self.input
-        let exportableReport = holidaysReady ? currentReport : nil
-        reportContent
+        let input = ReportInput(month: month, todayKey: todayKey, log: log, cutoff: cutoff, holidays: holidays)
+        let report = loaded && updatedReport?.input == input ? updatedReport?.report : nil
+        // The visible month and its export actions must use exactly the same snapshot.
+        let holidaysReady = calendarLoaded && holidayCheck != .manual &&
+            (holidayCheck == nil || report?.hasHolidayData == true)
+        let exportableReport = holidaysReady ? report : nil
+        reportContent(report, month: input.month, holidaysReady: holidaysReady)
         .navigationTitle("统计")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -73,19 +62,19 @@ struct StatisticsView: View {
         }
     }
 
-    private var reportContent: some View {
+    private func reportContent(_ report: MonthlyReport?, month: Date, holidaysReady: Bool) -> some View {
         let expanded = widthClass == .regular && !textSize.isAccessibilitySize
         return ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 AttendanceHeading(title: "加班", accent: "月报", detail: "按月查看打卡与加班分布", kicker: "MONTHLY REPORT")
-                monthChooser
+                monthChooser(month)
                 if !holidaysReady {
                     ProgressView("正在核对节假日，完成后可导出")
                         .font(.footnote)
                 }
                 if !loaded {
                     Text("记录尚未载入，请在设置中重新载入。")
-                } else if let report = currentReport {
+                } else if let report {
                     MonthlyReportContent(report: report, select: select, usesColumns: expanded)
                         .transition(.opacity)
                 } else {
@@ -111,11 +100,12 @@ struct StatisticsView: View {
         let holidays: [String: Bool]
     }
 
-    private var monthChooser: some View {
+    private func monthChooser(_ month: Date) -> some View {
         let currentMonth = ReportMonthSelection.current(todayKey: todayKey)
+        let control = monthControl(month)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
-                monthControl
+                control
                 Spacer(minLength: 0)
                 if currentMonth != month {
                     Button("回到本月") { changeMonth(to: currentMonth) }
@@ -124,7 +114,7 @@ struct StatisticsView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 5) {
-                monthControl
+                control
                 if currentMonth != month {
                     Button("回到本月") { changeMonth(to: currentMonth) }
                         .font(.footnote.weight(.semibold))
@@ -134,7 +124,7 @@ struct StatisticsView: View {
         }
     }
 
-    private var monthControl: some View {
+    private func monthControl(_ month: Date) -> some View {
         HStack(spacing: 0) {
             monthButton("上个月", symbol: "chevron.left", delta: -1)
             Label(attendanceDate(month, template: "yyyyMMMM"), systemImage: "calendar")
@@ -176,21 +166,36 @@ struct MonthlyReportContent: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let layout = usesColumns
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: 15))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 15))
-        layout {
-            VStack(alignment: .leading, spacing: 15) {
-                summary
-                monthCalendar
+        if usesColumns {
+            HStack(alignment: .top, spacing: 15) {
+                VStack(alignment: .leading, spacing: 15) {
+                    summary
+                    monthCalendar
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 15) {
+                    monthlyGlance
+                    monthRhythm
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .leading, spacing: 15) {
-                monthlyGlance
-                monthRhythm
+        } else if liveMaterial {
+            LazyVStack(alignment: .leading, spacing: 15) {
+                sections
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            // ImageRenderer needs all sections, including those outside the phone viewport.
+            VStack(alignment: .leading, spacing: 15) {
+                sections
+            }
         }
+    }
+
+    @ViewBuilder private var sections: some View {
+        summary
+        monthCalendar
+        monthlyGlance
+        monthRhythm
     }
 
     private var monthCalendar: some View {
@@ -329,18 +334,19 @@ struct MonthlyReportContent: View {
     }
 
     private var monthlyGlance: some View {
-        AttendanceCard(usesMaterial: liveMaterial) {
+        let date = report.busiest.flatMap { WorkTime.start($0.key) }
+        return AttendanceCard(usesMaterial: liveMaterial) {
             VStack(alignment: .leading, spacing: 13) {
                 reportSection("月度一瞥", kicker: "MONTHLY GLANCE", symbol: "sparkles")
                 Text(glanceHeadline)
                     .font(.system(.title3, design: .serif, weight: .semibold))
                     .foregroundStyle(AttendanceStyle.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(glanceNarrative)
+                Text(glanceNarrative(date))
                     .font(.subheadline)
                     .foregroundStyle(AttendanceStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                if let busiest = report.busiest, let date = WorkTime.start(busiest.key) {
+                if let busiest = report.busiest, let date {
                     busiestDay(busiest, date: date)
                 }
             }
@@ -355,8 +361,8 @@ struct MonthlyReportContent: View {
         return "留白，也是一种节奏"
     }
 
-    private var glanceNarrative: String {
-        if let busiest = report.busiest, let date = WorkTime.start(busiest.key) {
+    private func glanceNarrative(_ date: Date?) -> String {
+        if let busiest = report.busiest, let date {
             return "\(attendanceDate(date, template: "MMMMd"))是加班最多的一天，留下了 \(WorkTime.duration(busiest.overtimeSeconds))的记录。"
         }
         if report.recordedDayCount > 0 {
@@ -480,9 +486,11 @@ struct MonthlyReportContent: View {
             .foregroundStyle(highlighted ? AttendanceStyle.tint : AttendanceStyle.ink)
     }
 
+    private static let hourFormat = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...1))
+
     private func hours(_ seconds: Double) -> String {
         if seconds > 0 && seconds < 180 { return "<0.1" }
-        return (seconds / 3600).formatted(.number.precision(.fractionLength(0...1)))
+        return (seconds / 3600).formatted(Self.hourFormat)
     }
 
     private var heatLegend: some View {

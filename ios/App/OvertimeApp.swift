@@ -157,7 +157,7 @@ private struct AttendanceHome: View {
 
     private var settings: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            LazyVStack(spacing: 16) {
                 SettingsGroup(title: "计算", symbol: "clock") {
                     DatePicker("工作日下班时间", selection: cutoffBinding, displayedComponents: .hourAndMinute)
                         .environment(\.locale, .attendanceClock)
@@ -214,7 +214,7 @@ private struct AttendanceHome: View {
             .navigationBarTitleDisplayMode(.inline)
         } label: {
             HStack(spacing: 10) {
-                SettingsIcon(symbol: symbol)
+                SettingsIcon(symbol: symbol).equatable()
                 Text(title).foregroundStyle(AttendanceStyle.ink)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")

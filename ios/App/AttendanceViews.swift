@@ -90,8 +90,7 @@ struct TodayView: View {
                 }
                 .frame(minHeight: clockSize * 1.25, alignment: .leading)
                 .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: latest)
-                PunchControlsHost(controls: PunchControls(loaded: loaded, working: working,
-                                                          clockIn: clockIn, add: add))
+                PunchControlsHost(loaded: loaded, working: working, clockIn: clockIn, add: add)
                     .padding(.top, 4)
                     // Block input immediately, but avoid flashing both glass buttons for a short write.
                     .allowsHitTesting(!working)
@@ -257,10 +256,27 @@ struct TodayView: View {
 // Keep the tint override local to the two glass buttons. The sheet and the rest
 // of the window still inherit UIKit's normal modal dimming behavior.
 private struct PunchControlsHost: UIViewControllerRepresentable {
-    let controls: PunchControls
+    let loaded: Bool
+    let working: Bool
+    let clockIn: () -> Void
+    let add: () -> Void
+
+    // Refresh callbacks without replacing the glass hierarchy on unrelated updates.
+    @MainActor final class Coordinator {
+        var actions: PunchControlsHost
+
+        init(_ actions: PunchControlsHost) { self.actions = actions }
+
+        var controls: PunchControls {
+            PunchControls(loaded: actions.loaded, working: actions.working,
+                          clockIn: { self.actions.clockIn() }, add: { self.actions.add() })
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIViewController(context: Context) -> UIHostingController<PunchControls> {
-        let host = UIHostingController(rootView: controls)
+        let host = UIHostingController(rootView: context.coordinator.controls)
         host.safeAreaRegions = []
         host.view.backgroundColor = .clear
         host.view.tintAdjustmentMode = .normal
@@ -268,7 +284,10 @@ private struct PunchControlsHost: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ host: UIHostingController<PunchControls>, context: Context) {
-        host.rootView = controls
+        let previous = context.coordinator.actions
+        context.coordinator.actions = self
+        guard previous.loaded != loaded || previous.working != working else { return }
+        host.rootView = context.coordinator.controls
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiViewController host: UIHostingController<PunchControls>,
@@ -351,23 +370,27 @@ private struct PunchControls: View {
 
 // Keep one pair of glass controls mounted when the tab is measured again after a sheet.
 private struct PunchActionsLayout: Layout {
-    private func stack(width: CGFloat?, subviews: Subviews) -> AnyLayout {
-        let spacing: CGFloat = 10
-        let idealWidth = subviews.reduce(spacing) { $0 + $1.sizeThatFits(.unspecified).width }
+    private let spacing: CGFloat = 10
+
+    func makeCache(subviews: Subviews) -> CGFloat {
+        subviews.reduce(spacing) { $0 + $1.sizeThatFits(.unspecified).width }
+    }
+
+    private func stack(width: CGFloat?, idealWidth: CGFloat) -> AnyLayout {
         if let width, width < idealWidth {
             return AnyLayout(VStackLayout(spacing: 8))
         }
         return AnyLayout(HStackLayout(spacing: spacing))
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let layout = stack(width: proposal.width, subviews: subviews)
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout CGFloat) -> CGSize {
+        let layout = stack(width: proposal.width, idealWidth: cache)
         var stackCache = layout.makeCache(subviews: subviews)
         return layout.sizeThatFits(proposal: proposal, subviews: subviews, cache: &stackCache)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let layout = stack(width: bounds.width, subviews: subviews)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout CGFloat) {
+        let layout = stack(width: bounds.width, idealWidth: cache)
         var stackCache = layout.makeCache(subviews: subviews)
         layout.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &stackCache)
     }
@@ -396,12 +419,15 @@ struct RecordsView: View {
     let details: (String) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var query = ""
+    @State private var result: AttendanceHistory.SearchResult?
     @State private var searchPresented = false
     @State private var selectedMonth: String?
 
     var body: some View {
-        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let month = history.months.first { $0.id == selectedMonth } ?? history.defaultMonth(at: today)
+        let key = history.searchKey(query)
+        let search = key.query
+        let month = selectedMonth.flatMap { id in history.months.first { $0.id == id } }
+            ?? history.defaultMonth(at: today)
         return ScrollViewReader { scroll in
             List {
                 AttendanceHeading(title: "打卡", accent: "明细",
@@ -414,8 +440,10 @@ struct RecordsView: View {
                         monthChooser(month, in: history.months)
                             .attendanceListRow(padding: 8)
                         monthRows(month)
+                    } else if let result, result.key == key {
+                        searchResults(result)
                     } else {
-                        searchResults(search)
+                        ProgressView().frame(maxWidth: .infinity).attendanceListRow(padding: 8)
                     }
                 } else {
                     AttendanceCard {
@@ -432,21 +460,30 @@ struct RecordsView: View {
             }
         }
         .background { AttendanceBackdrop() }
+        .task(id: key) {
+            guard !search.isEmpty, history.dayCount > 0 else {
+                if result != nil { result = nil }
+                return
+            }
+            guard result?.key != key, let matches = await history.results(for: key),
+                  !Task.isCancelled else { return }
+            result = matches
+        }
         .navigationTitle("记录")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, isPresented: $searchPresented, prompt: "搜索所有月份的日期或星期")
         .attendanceFeedback(trigger: searchPresented) { _, opening in opening ? .selection : nil }
     }
 
-    private func searchResults(_ search: String) -> some View {
-        let matches = history.search(search)
+    private func searchResults(_ result: AttendanceHistory.SearchResult) -> some View {
+        let matches = result.months
 
         return Group {
             if matches.isEmpty {
-                AttendanceCard { ContentUnavailableView.search(text: search) }
+                AttendanceCard { ContentUnavailableView.search(text: result.key.query) }
                     .attendanceListRow(padding: 8)
             } else {
-                let count = matches.reduce(0) { $0 + $1.days.count }
+                let count = result.count
                 Text("找到 \(count) 天记录")
                     .font(.attendanceNumber(.subheadline, weight: .medium))
                     .foregroundStyle(AttendanceStyle.muted)
@@ -564,8 +601,19 @@ struct RecordsView: View {
         playAttendanceSelectionFeedback()
     }
 
+    // Month labels always use the same Chinese locale and Beijing time zone.
+    private static let monthTitles: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 120
+        return cache
+    }()
+
     private func monthTitle(_ key: String) -> String {
-        WorkTime.start(key + "-01").map { attendanceDate($0, template: "yyyyMMMM") } ?? key
+        if let title = Self.monthTitles.object(forKey: key as NSString) { return title as String }
+        guard let date = WorkTime.start(key + "-01") else { return key }
+        let title = attendanceDate(date, template: "yyyyMMMM")
+        Self.monthTitles.setObject(title as NSString, forKey: key as NSString)
+        return title
     }
 
     private func monthHeading(_ month: AttendanceHistory.Month) -> some View {
