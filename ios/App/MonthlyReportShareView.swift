@@ -11,6 +11,8 @@ struct MonthlyReportShareView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var output: ReportPicture?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shareTap = 0
     @State private var saving = false
     @State private var saved = false
     @State private var message: String?
@@ -86,15 +88,18 @@ struct MonthlyReportShareView: View {
                 .frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.glass)
+        .symbolEffect(.bounce, value: !reduceMotion && saved)
         .accessibilityIdentifier("save-report-to-photos")
         .disabled(saving || saved)
 
         ShareLink(item: output.payload,
                   preview: SharePreview("\(monthTitle) 加班月报", image: Image(uiImage: output.image))) {
             Label("分享", systemImage: "square.and.arrow.up")
+                .symbolEffect(.bounce, value: shareTap)
                 .frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.glassProminent)
+        .simultaneousGesture(TapGesture().onEnded { if !reduceMotion { shareTap &+= 1 } })
         .accessibilityIdentifier("share-report-to-apps")
     }
 
@@ -107,7 +112,7 @@ struct MonthlyReportShareView: View {
         .padding(18)
         .frame(width: 420, alignment: .leading)
         .fixedSize(horizontal: true, vertical: true)
-        .background(AttendanceStyle.page)
+        .background { Aurora(phase: 0.8) }
         .environment(\.colorScheme, scheme)
         .environment(\.dynamicTypeSize, .large)
         let renderer = ImageRenderer(content: page)

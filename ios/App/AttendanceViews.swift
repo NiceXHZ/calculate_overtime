@@ -7,12 +7,15 @@ struct TodayView: View {
     let cutoff: Int
     let working: Bool
     let loaded: Bool
+    let recorded: Date?
     let clockIn: () -> Void
     let add: () -> Void
     let details: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var success = false
+    @State private var successCount = 0
     @State private var timeline: PreparedDayRows?
 
     var body: some View {
@@ -41,34 +44,52 @@ struct TodayView: View {
             }
             .attendancePage(expanded: expanded)
         }
-        .background { AttendanceBackdrop() }
+        .scrollLight()
+        .onChange(of: recorded) { _, value in
+            success = value != nil
+            if success && !reduceMotion { successCount &+= 1 }
+        }
+        .task(id: success) {
+            guard success else { return }
+            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+            success = false
+        }
         .navigationTitle("今天")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: input) {
             guard timeline?.rows(for: input) == nil else { return }
             let prepared = await PreparedDayRows.prepare(input)
             guard !Task.isCancelled else { return }
-            timeline = prepared
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) { timeline = prepared }
         }
     }
 
     private func punchCard(latest: Int64?) -> some View {
         AttendanceCard(highlighted: true) {
             VStack(alignment: .leading, spacing: 14) {
-                Label("最近打卡", systemImage: "clock")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AttendanceStyle.muted)
-                if let latest {
-                    Text(WorkTime.time(WorkTime.date(latest)))
-                        .font(.attendanceNumber(.largeTitle, weight: .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(AttendanceStyle.tint)
-                        .contentTransition(.numericText())
-                } else {
-                    Text("今天还没有打卡")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(AttendanceStyle.ink)
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("最近打卡", systemImage: "clock")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AttendanceStyle.muted)
+                        if let latest {
+                            Text(WorkTime.time(WorkTime.date(latest)))
+                                .font(.attendanceNumber(.largeTitle, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .foregroundStyle(AttendanceStyle.tint)
+                                .contentTransition(.numericText())
+                        } else {
+                            Text("今天还没有打卡")
+                                .font(.title2.weight(.semibold))
+                                .foregroundStyle(AttendanceStyle.ink)
+                        }
+                    }
+                    .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    if !textSize.isAccessibilitySize {
+                        DayDial(pulse: success).frame(width: 82, height: 82)
+                    }
                 }
                 GlassEffectContainer(spacing: 6) {
                     ViewThatFits(in: .horizontal) {
@@ -127,6 +148,8 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(name).font(.footnote).foregroundStyle(AttendanceStyle.muted)
             Text(value).font(.attendanceNumber(.title3, weight: .semibold))
+                .contentTransition(.numericText())
+                .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: value)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -134,7 +157,13 @@ struct TodayView: View {
 
     private var clockButton: some View {
         Button(action: clockIn) {
-            Label("记录打卡", systemImage: "checkmark")
+            Label {
+                Text("记录打卡")
+            } icon: {
+                Image(systemName: success ? "checkmark.circle.fill" : "clock.badge.checkmark")
+                    .contentTransition(.symbolEffect(.replace))
+                    .symbolEffect(.bounce, value: successCount)
+            }
                 .font(.body.weight(.semibold))
                 .padding(.horizontal, 4)
                 .padding(.vertical, 4)
@@ -143,6 +172,7 @@ struct TodayView: View {
         }
         .buttonStyle(.glassProminent)
         .tint(AttendanceStyle.controlFill)
+        .modifier(PunchLight(success: success))
         .disabled(working || !loaded)
         .accessibilityHint("记录当前北京时间")
     }
@@ -156,6 +186,7 @@ struct TodayView: View {
                 .foregroundStyle(AttendanceStyle.ink)
         }
         .buttonStyle(.glass)
+        .zoomSource("today-add")
         .disabled(working || !loaded)
     }
 
@@ -178,7 +209,14 @@ struct TodayView: View {
                     }
                 }
                 if count == 0 {
-                    Text("打卡或补录后，记录会显示在这里。")
+                    HStack(spacing: 12) {
+                        Image(systemName: "clock.badge.plus")
+                            .font(.title2)
+                            .foregroundStyle(AttendanceStyle.tint)
+                            .symbolEffect(.breathe, isActive: !reduceMotion)
+                            .accessibilityHidden(true)
+                        Text("打卡或补录后，记录会显示在这里。")
+                    }
                         .font(.subheadline)
                         .foregroundStyle(AttendanceStyle.muted)
                         .padding(.vertical, 8)
@@ -197,6 +235,7 @@ struct TodayView: View {
                             .frame(maxWidth: .infinity)
                     }
                     Button("管理今日记录", systemImage: "chevron.right", action: details)
+                        .zoomSource("today-day")
                         .font(.subheadline.weight(.semibold))
                         .frame(minHeight: 44)
                 }
@@ -233,6 +272,7 @@ struct TodayView: View {
                 .background(AttendanceStyle.soft.opacity(0.52), in: RoundedRectangle(cornerRadius: 14))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(group.id.rawValue) \(row.label)，\(row.count) 次")
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 .accessibilityIdentifier("today-punch-time")
             }
         }
@@ -296,7 +336,7 @@ struct RecordsView: View {
                 scroll.scrollTo("records-top", anchor: .top)
             }
         }
-        .background { AttendanceBackdrop() }
+        .scrollLight()
         .navigationTitle("记录")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, isPresented: $searchPresented, prompt: "搜索所有月份的日期或星期")
@@ -483,13 +523,16 @@ struct RecordsView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(AttendanceStyle.surface.opacity(0.82), in: RoundedRectangle(cornerRadius: 18))
+            .background(AttendanceStyle.surface.opacity(0.60), in: RoundedRectangle(cornerRadius: 18))
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(AttendanceStyle.rim.opacity(0.55)) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(date)，共 \(summary.count) 次打卡。\(spokenGroups)")
         .accessibilityHint("查看单日打卡明细")
         .accessibilityIdentifier("day-record-row")
+        .zoomSource("record-" + key)
     }
 
     private func periodSummary(_ groups: [AttendanceHistory.DaySummary.PeriodSummary]) -> some View {
@@ -655,7 +698,7 @@ struct DayDetail: View {
             guard preparedRows?.rows(for: input) == nil else { return }
             let updated = await PreparedDayRows.prepare(input)
             guard !Task.isCancelled else { return }
-            preparedRows = updated
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) { preparedRows = updated }
         }
         .attendanceFeedback(trigger: pendingDelete?.id) { _, target in target == nil ? nil : .warning }
         .attendanceFeedback(.selection, trigger: cancelledDeletes)

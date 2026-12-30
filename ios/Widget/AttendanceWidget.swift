@@ -145,7 +145,11 @@ private struct ClockWidgetView: View {
         .padding(.trailing, margins.trailing)
         .foregroundStyle(accent)
         .containerBackground(for: .widget) {
-            LinearGradient(colors: [backgroundTop, backgroundBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: [backgroundTop, backgroundBottom, backgroundTop.opacity(0.88)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .overlay {
+                    RadialGradient(colors: [accent.opacity(0.18), .clear], center: .topTrailing,
+                                   startRadius: 0, endRadius: 165)
+                }
                 .overlay(alignment: .bottomTrailing) {
                     Circle()
                         .strokeBorder(accent.opacity(0.10), lineWidth: 17)
@@ -393,7 +397,8 @@ private struct ClockWidgetView: View {
             .padding(.horizontal, 14)
             .frame(minWidth: family == .systemSmall ? 70 : 112, minHeight: family == .systemSmall ? 52 : 55)
             .frame(maxWidth: family == .systemSmall ? .infinity : nil)
-            .background(buttonFill, in: capsule)
+            .background(buttonFill.gradient, in: capsule)
+            .shadow(color: accent.opacity(0.12), radius: 5, y: 3)
             .overlay { capsule.strokeBorder(buttonRim).allowsHitTesting(false) }
             .contentShape(capsule)
         }
@@ -421,11 +426,11 @@ private struct ClockWidgetView: View {
     }
 
     private var backgroundTop: Color {
-        scheme == .dark ? Color(red: 0.17, green: 0.31, blue: 0.21) : Color(red: 0.83, green: 0.91, blue: 0.84)
+        scheme == .dark ? Color(red: 0.07, green: 0.25, blue: 0.23) : Color(red: 0.77, green: 0.93, blue: 0.88)
     }
 
     private var backgroundBottom: Color {
-        scheme == .dark ? Color(red: 0.11, green: 0.20, blue: 0.15) : Color(red: 0.94, green: 0.97, blue: 0.93)
+        scheme == .dark ? Color(red: 0.03, green: 0.10, blue: 0.13) : Color(red: 0.93, green: 0.97, blue: 0.98)
     }
 
     private var accent: Color {

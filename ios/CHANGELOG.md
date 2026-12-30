@@ -2,6 +2,12 @@
 
 [安装与升级](README.md) · [全部发布包](https://github.com/NiceXHZ/calculate_overtime/releases) · [历史版本详细记录](https://github.com/NiceXHZ/calculate_overtime/blob/ios-v1.4.18/ios/CHANGELOG.md)
 
+## 1.6.0（build 43，尚未正式发布）
+
+- 「今天」加入北京时间表盘，打卡成功后显示对勾与波纹，更新打卡明细。
+- 月历切换增加方向动效。轻点周图或按住滑动，可查看当周日期、打卡次数与加班时长。分享图片保留完整周图。
+- 更新浅色与深色背景、玻璃卡片、详情与补录转场、设置和小组件样式，适配系统的减少动态效果和降低透明度设置。
+
 ## 1.5.1（build 42，尚未正式发布）
 
 - 「文件」和访达中的本机应急副本统一为 `overtime_log.json`，与手动导出同名。
